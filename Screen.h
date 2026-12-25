@@ -8,6 +8,8 @@ namespace screen {
 constexpr int width = 480, height = 272, seaTop = 139, seaBottom = 217;
 constexpr int cardTop=38, cardPixels=width*(seaTop-cardTop);
 constexpr int cancelLeft=284, cancelTop=208;
+constexpr int gearLeft=432, settingsLeft=158, settingsRight=464, settingRowHeight=44;
+inline int settingRow(int y) { return y>=seaBottom?4:(y-40)*4/(seaBottom-40); }
 enum class Page { Home, Menu, Map, Top, Saved, Cams, Settings, Station, Scene, Trend, Photo };
 
 struct View {
@@ -17,6 +19,7 @@ struct View {
   const extras::Result *extra = nullptr;
   const char *wifi="Offline";
   bool online=false, savingError=false;
+  bool displaySettings=false;
   Page page=Page::Home, origin=Page::Home, parent=Page::Home;
   int metric=0, offset=0, graph=0, photoX=0;
   uint32_t utc=0;

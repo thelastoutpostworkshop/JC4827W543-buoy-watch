@@ -38,7 +38,7 @@ struct Touch {
   }
   static void back(View &v) {
     switch(v.page) {
-      case Page::Station: v.page=v.origin; break;
+      case Page::Settings: case Page::Station: v.page=v.origin; break;
       case Page::Trend: case Page::Scene: case Page::Photo: v.page=v.parent; break;
       case Page::Menu: v.page=Page::Home; break;
       default: v.page=Page::Menu; break;
@@ -50,19 +50,41 @@ struct Touch {
     if (v.options.toggle(v.id)) return Save;
     return Repaint;
   }
-  static Result updateSetting(View &v,int row,int step) {
-    auto &o=v.options;
-    switch(row) {
-      case 0: o.units=!o.units; break;
-      case 1: o.brightness=(o.brightness+step+5)%5; break;
-      case 2: o.refresh=(o.refresh+step+5)%5; break;
-      case 3:
-        if (!o.automatic) {o.rotation=step>0?0:4;o.automatic=1;}
-        else if ((step<0 && o.rotation==0)||(step>0 && o.rotation==4)) o.automatic=0;
-        else o.rotation+=step;
-        break;
-      case 4: return Setup;
+  static Result openSettings(View &v) {
+    v.origin=v.page;
+    v.displaySettings=false;
+    v.page=Page::Settings;
+    return Repaint;
+  }
+  static Result choose(uint8_t &setting,int value) {
+    if (setting==value) return Repaint;
+    setting=value;
+    return Save;
+  }
+  Result updateSetting(View &v) const {
+    const int row=screen::settingRow(y);
+    if (row==4) {
+      v.displaySettings=x>=240;
+      return Repaint;
     }
+    if (!v.displaySettings && row==3)
+      return screen::settingRow(y0)==3 && abs(x-x0)<24 ? Setup : Repaint;
+    if (x<screen::settingsLeft) return Repaint;
+    auto &o=v.options;
+    constexpr int mid=(screen::settingsLeft+screen::settingsRight)/2;
+    constexpr int third=(screen::settingsRight-screen::settingsLeft)/3;
+    if (!v.displaySettings && row==0) return choose(o.units,x>=mid);
+    if (!v.displaySettings && row==1)
+      return choose(o.windMode,x<screen::settingsLeft+third?0:x<screen::settingsLeft+2*third?1:2);
+    if (v.displaySettings && row==3) return choose(o.reducedMotion,x>=mid);
+    if (x>=screen::settingsLeft+76 && x<screen::settingsRight-76) return Repaint;
+    const int step=x<mid?-1:1;
+    if (!v.displaySettings) o.refresh=(o.refresh+step+5)%5;
+    else if (row==0) o.brightness=(o.brightness+step+5)%5;
+    else if (row==2) o.startMetric=(o.startMetric+step+buoy::Count)%buoy::Count;
+    else if (!o.automatic) {o.rotation=step>0?0:4;o.automatic=1;}
+    else if ((step<0 && o.rotation==0)||(step>0 && o.rotation==4)) o.automatic=0;
+    else o.rotation+=step;
     return Save;
   }
   Result update(const uint8_t *report,uint32_t now,View &v,bool inSetup) {
@@ -91,7 +113,7 @@ struct Touch {
         // scrollable view available for swipes, and the title for a hold.
         const bool immediate=y<40 ? x<100 || x>=370 :
           (v.page==Page::Home && y>=screen::seaBottom) || v.page==Page::Menu ||
-          (v.page==Page::Settings && y<225) ||
+          (v.page==Page::Settings && (v.displaySettings || screen::settingRow(y)!=3)) ||
           (v.page==Page::Station && y>=218) ||
           (v.page==Page::Map && y>=232) ||
           (v.page==Page::Trend && y>=222) ||
@@ -134,7 +156,8 @@ private:
       if (swipe) select(v,v.metric+step);
       else if (y>=screen::seaBottom) select(v,x/80);
       else if (y<40) {
-        if(x>=380) {v.options.automatic=!v.options.automatic;return Save;}
+        if(x>=screen::gearLeft) return openSettings(v);
+        if(x>=370) {v.options.automatic=!v.options.automatic;return Save;}
         v.page=Page::Menu;
       } else if (!v.online && !v.feed.data.reporting && y>=65 && y<screen::seaTop &&
                  x>=80 && x<400) return Setup;
@@ -160,7 +183,9 @@ private:
     switch(v.page) {
       case Page::Menu: {
         constexpr Page pages[]={Page::Map,Page::Top,Page::Saved,Page::Cams,Page::Settings,Page::Home};
-        v.page=pages[((y-40)*3/232)*2+x/240];
+        const Page target=pages[((y-40)*3/232)*2+x/240];
+        if (target==Page::Settings) return openSettings(v);
+        v.page=target;
         v.offset=0;
         if (v.page==Page::Map) {v.map=buoy::Map{}; v.id[0]=0;}
         break;
@@ -198,7 +223,7 @@ private:
         }
         break;
       }
-      case Page::Settings: return updateSetting(v,(y-40)*5/232,x<274?-1:1);
+      case Page::Settings: return updateSetting(v);
       case Page::Station:
         if (y>=218) {
           if (x<120 && v.selected()) return openExtra(v,Page::Scene);

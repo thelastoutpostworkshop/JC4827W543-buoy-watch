@@ -4,9 +4,9 @@ BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find 
 
 [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
 
-![BuoyWatch dashboard showing 6.3 m waves at station 44097 near Block Island](docs/waves.png)
+![BuoyWatch dashboard with the Settings gear at the top right and 5.8 m waves at station 44097](docs/waves.png)
 
-In this example, station **44097** near Block Island reported **6.3 m** waves at **11:30 UTC**. To find out whether the waves are building or easing at today’s leading buoy, tap **Waves**, then the large number, then **24 hours**.
+In this example, station **44097** near Block Island reported **5.8 m** waves at **12:30 UTC**. Switch to Imperial in [Settings](#settings) and the same reading appears as **19.0 ft**. To see whether waves are building or easing, tap **Waves**, then the large number, then **24 hours**.
 
 ## Wi-Fi setup
 
@@ -16,7 +16,7 @@ If BuoyWatch already knows your network, it connects automatically. For a new bo
 2. Open [http://192.168.4.1](http://192.168.4.1). Enter your 2.4 GHz Wi-Fi name and password. **Show password** reveals what you just typed and hides it again when you submit the form.
 3. Choose **Connect**. Once connected, the board saves the working network, closes the temporary network and loads the latest observations.
 
-To switch networks, tap the top-left menu icon, then **Settings → Wi-Fi setup**. You can also hold the **center of the top bar** for 1.2 seconds and release. **Cancel** returns to the dashboard immediately while the board reconnects to your previous network.
+To switch networks, tap the **gear** at the far right of the dashboard, then **General → Wi-Fi setup**. You can also hold the **center of the top bar** for 1.2 seconds and release. **Cancel** returns to the dashboard immediately while the board reconnects to your previous network.
 
 The setup code stays valid if the board restarts during setup. It expires when setup ends. An idle setup session closes after ten minutes.
 
@@ -29,14 +29,15 @@ The large number is the leading reading for the selected category. The station I
 | Tap a bottom tab or swipe across the middle | Change category. Swipe left for the next one or right for the previous one. |
 | Tap the large reading | Open [station details](#station-details) for the buoy behind the number. |
 | Tap the small map | Open the [world map](#world-map) with that buoy selected. |
-| Tap the animated water | Open the full-screen [ocean scene](#ocean-scene). |
+| Tap the water | Open the full-screen [ocean scene](#ocean-scene). |
 | Tap the menu icon at the top left | Open **Explore** for the world map, Top 10, Favorites, buoy cameras and settings. |
+| Tap the gear at the far right | Open [Settings](#settings) directly. |
 
 Tap **Back** to leave a view. From **Explore**, tap **Home** or **Dashboard** to return to the main screen. Tabs, menu buttons, zoom controls and Back respond as soon as you touch them. Start swipes in the middle of the screen.
 
 ### AUTO and HOLD
 
-The label at the top right shows the **current mode**. Tap it to switch modes.
+The label just left of the gear shows the **current mode**. Tap it to switch modes.
 
 - **AUTO** cycles through the six categories in the order below, skipping categories with no qualifying readings. It runs only on the dashboard and pauses while you touch the screen. The default interval is **30 seconds**.
 - **HOLD** keeps the current category on screen until you change it. You can still tap a tab or swipe to another category.
@@ -53,6 +54,8 @@ The label at the top right shows the **current mode**. Tap it to switch modes.
 | Cold | Coldest water | °C | °F |
 | Warm | Warmest water | °C | °F |
 | Rising | Fastest increase in wave height per hour | m/h | ft/h |
+
+The table shows the standard wind units. In [Settings](#settings), you can choose **km/h** or **kn** (knots) for wind independently of the other measurements.
 
 **Rising** measures how quickly waves are growing. For example, a rise from 2.0 m to 2.5 m in 30 minutes equals **1.0 m/h**. After each restart, BuoyWatch needs two wave readings from the same buoy at least 20 minutes apart. Only positive changes qualify, so this tab can stay empty for a while.
 
@@ -111,17 +114,25 @@ Some buoys have no camera, and even a listed camera may have no recent picture. 
 
 ## Settings
 
-Open **Explore → Settings** and tap the left or right arrow on a row. Changes save automatically. **Refresh** controls how often data is fetched. **Auto rotate** controls how often the dashboard changes category.
+Tap the **gear** at the far right of the dashboard or open **Explore → Settings**. Choose **General** or **Display** at the bottom. Changes save automatically. Your favorites and existing settings carry over when you upgrade.
 
-| Setting | Choices | Default |
-| --- | --- | --- |
-| Units | Metric or Imperial | Metric |
-| Brightness | 20% to 100% in steps of 20% | 80% |
-| Refresh | 5, 10, 15, 30 or 60 minutes, including any open chart or camera | 5 minutes |
-| Auto rotate | 10, 15, 30, 60 or 120 seconds, or Off for HOLD | 30 seconds |
-| Wi-Fi setup | Open the temporary network to change Wi-Fi | Uses the saved network |
+| General | Display |
+| --- | --- |
+| ![Units, wind speed, refresh interval and Wi-Fi setup](docs/settings.png) | ![Brightness, automatic rotation, startup category and motion](docs/display.png) |
 
-The display remembers your settings, including AUTO or HOLD, across restarts. It starts on **Waves**.
+### General
+
+- **Units** — Tap **Metric** (default) or **Imperial**.
+- **Wind speed** — The first choice follows Units, showing **m/s** for Metric or **mph** for Imperial. If you choose **km/h** or **kn** (knots), wind keeps that unit even when you switch between Metric and Imperial.
+- **Refresh** — Use the arrows to update observations and any open chart or camera every 5, 10, 15, 30 or 60 minutes. The default is 5 minutes.
+- **Wi-Fi setup** — Open the [setup network](#wi-fi-setup) to change Wi-Fi.
+
+### Display
+
+- **Brightness** — Use the arrows to adjust brightness from 20% to 100% in steps of 20%. The default is 80%.
+- **Auto rotate** — Use the arrows to change category every 10, 15, 30, 60 or 120 seconds, or choose **Off** for [HOLD](#auto-and-hold). The default is 30 seconds.
+- **Start on** — Choose any of the six categories for the next startup. The default is **Waves**.
+- **Motion** — **Full** (default) animates the ocean and slides between categories during automatic rotation. **Reduced** keeps the ocean still and switches categories instantly. **AUTO** continues to rotate until you choose **HOLD**.
 
 ## Missing or delayed readings
 

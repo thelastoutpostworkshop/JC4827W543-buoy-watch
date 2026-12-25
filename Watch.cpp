@@ -41,7 +41,7 @@ void applySettings(bool save) {
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v1",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v2",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
@@ -135,11 +135,12 @@ void render() {
   static uint32_t slideStarted;
   const bool home=ui.page==screen::Page::Home;
   bool showSea=!net::inSetup() && (home || ui.page==screen::Page::Scene);
-  if (manualInput && direction) {direction=0;dirty=true;}
-  if (!dirty && (!showSea || touch.down || millis()-lastFrame < (direction?24:65))) return;
+  if ((manualInput || ui.options.reducedMotion) && direction) {direction=0;dirty=true;}
+  if (!dirty && (!showSea || ui.options.reducedMotion || touch.down ||
+                 millis()-lastFrame < (direction?24:65))) return;
   lastFrame = millis();
   const int metric=home && showSea ? ui.metric : -1;
-  if (metric<0 || manualInput) direction=0;
+  if (metric<0 || manualInput || ui.options.reducedMotion) direction=0;
   else if (lastMetric>=0 && lastMetric!=metric && previousCard) {
     memcpy(previousCard,frame+screen::cardTop*screen::width,screen::cardPixels*sizeof(*frame));
     direction=(metric-lastMetric+buoy::Count)%buoy::Count<=buoy::Count/2?1:-1;
@@ -194,10 +195,16 @@ void begin() {
   previousCard=static_cast<uint16_t *>(ps_malloc(screen::cardPixels*sizeof(*frame)));
   {
     Preferences saved;
-    Options o;
-    if(saved.begin("buoywatch",false) && saved.isKey("settings-v1") &&
-       saved.getBytes("settings-v1",&o,sizeof(o))==sizeof(o) && o.valid())
-      ui.options=o;
+    if (saved.begin("buoywatch",false)) {
+      uint8_t record[sizeof(Options)];
+      // Keep the old key intact and use defaults for the three new options.
+      for (const char *key: {"settings-v2","settings-v1"}) {
+        if (!saved.isKey(key)) continue;
+        const size_t length=saved.getBytes(key,record,sizeof(record));
+        if (ui.options.restore(record,length)) break;
+      }
+    }
+    ui.metric=ui.options.startMetric;
   }
   pwm=ledcAttach(backlight,5000,8);
   applySettings(false);

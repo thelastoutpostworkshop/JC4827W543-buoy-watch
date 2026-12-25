@@ -7,6 +7,50 @@
 #include <vector>
 
 static uint16_t pixels[screen::height*screen::width];
+static void checkOptions() {
+  // An actual v1 layout: seven bytes of flags, then ten 12-byte station IDs.
+  uint8_t old[127]={1,1,4,2,3,2,0};
+  memcpy(old+7,"44097",6);
+  memcpy(old+19,"51001",6);
+  Options o;
+  assert(o.restore(old,sizeof(old)) && o.valid());
+  assert(o.units && o.brightness==4 && o.refreshMinutes()==15 && o.rotateSeconds()==60);
+  assert(!o.automatic && o.slot("44097")==0 && o.slot("51001")==1);
+  assert(!o.windMode && !o.reducedMotion && o.startMetric==buoy::Waves);
+  auto value=[&](int metric,float input,float expected,const char *unit) {
+    assert(fabsf(o.displayValue(input,metric)-expected)<.001f);
+    assert(!strcmp(o.unit(metric),unit));
+  };
+  value(buoy::Waves,1,3.28084f,"ft");
+  value(buoy::Wind,10,22.36936f,"mph");
+  value(buoy::Pressure,1013.25f,29.92126f,"inHg");
+  value(buoy::Cold,-2,28.4f,"F");
+  value(buoy::Warm,20,68.f,"F");
+  value(buoy::Rising,1,3.28084f,"ft/h");
+  o.units=0;
+  value(buoy::Wind,10,10,"m/s");
+  value(buoy::Pressure,1013.25f,1013.25f,"hPa");
+  value(buoy::Cold,-2,-2,"C");
+  value(buoy::Waves,1,1,"m");
+  o.windMode=1;
+  value(buoy::Wind,10,36,"km/h");
+  o.windMode=2;
+  value(buoy::Wind,10,19.43844f,"kn");
+  o.units=1;
+  value(buoy::Wind,10,19.43844f,"kn");
+  o.reducedMotion=1;
+  o.startMetric=buoy::Cold;
+  uint8_t bytes[sizeof(Options)];
+  memcpy(bytes,&o,sizeof(o));
+  Options copy;
+  assert(copy.restore(bytes,sizeof(bytes)) && !memcmp(&copy,&o,sizeof(o)));
+  for (size_t i=0;i<sizeof(bytes);++i) assert(!copy.restore(bytes,i));
+  bytes[offsetof(Options,windMode)]=3;
+  assert(!copy.restore(bytes,sizeof(bytes)));
+  old[5]=11;
+  assert(!copy.restore(old,sizeof(old)) && !memcmp(&copy,&o,sizeof(o)));
+  puts("Units, v1 migration, saved preferences and invalid records passed");
+}
 static void save(const char *name) {
   FILE *f = fopen(name, "wb");
   if (!f) exit(2);
@@ -20,6 +64,7 @@ static void save(const char *name) {
 }
 int main(int argc,char **argv) {
   if (argc<4) return 1;
+  checkOptions();
   static buoy::Catalog catalog;
   static buoy::History history;
   static Stations stations;
@@ -93,6 +138,22 @@ int main(int argc,char **argv) {
   render(Page::Scene,"scene.ppm");
   render(Page::Menu,"menu.ppm");
   render(Page::Settings,"settings.ppm");
+  v.displaySettings=true;
+  render(Page::Settings,"display.ppm");
+  v.displaySettings=false;
+  v.options.units=1;
+  render(Page::Settings,"imperial.ppm");
+  render(Page::Station,"detail-us.ppm");
+  v.options.windMode=2;
+  v.metric=buoy::Wind;
+  render(Page::Home,"wind-kn.ppm");
+  v.options.reducedMotion=1;
+  screen::animate(v,0);
+  std::vector<uint16_t> still(pixels,pixels+480*272);
+  screen::animate(v,12.5f);
+  assert(!memcmp(still.data(),pixels,sizeof(pixels)));
+  v.options=Options{};
+  v.metric=buoy::Waves;
   render(Page::Top,"ranking.ppm");
   render(Page::Map,"map.ppm");
   if(v.selected()) {

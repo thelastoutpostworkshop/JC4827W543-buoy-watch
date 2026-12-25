@@ -18,7 +18,6 @@ constexpr Color navy = rgb(0x071a2b), blue = rgb(0x12334b), ink = rgb(0xeffbff),
 constexpr const char *nav[] = {"Waves", "Wind", "Pressure", "Cold", "Warm", "Rising"};
 constexpr const char *titles[] = {"Highest waves", "Strongest wind", "Lowest pressure",
                                   "Coldest water", "Warmest water", "Fastest wave rise"};
-constexpr const char *units[] = {"m", "m/s", "hPa", "C", "C", "m/h"};
 constexpr Color accent[] = {mint, rgb(0xb6b3ff), gold, rgb(0x79ceff), rgb(0xff9976), mint};
 
 inline void pixel(int x, int y, Color c) {
@@ -83,23 +82,10 @@ void logo() {
   text(47, 28, body, "BuoyWatch", ink);
 }
 
-float convert(float value,int m,bool imperial) {
-  if(!imperial) return value;
-  switch(m) {
-    case Waves: case Rising: return value*3.28084f;
-    case Wind: return value*2.236936f;
-    case Pressure: return value*.029529983f;
-    default: return value*1.8f+32;
-  }
-}
-const char *unit(int m,bool imperial) {
-  constexpr const char *us[]={"ft","mph","inHg","F","F","ft/h"};
-  return imperial?us[m]:units[m];
-}
-void valueStr(char *out,float x,int m,bool imperial) {
+void valueStr(char *out,float x,int m,const Options &o) {
   if (!isfinite(x)) strcpy(out,"--");
-  else snprintf(out,24,m==Pressure && imperial?"%.2f %s":"%.1f %s",
-                convert(x,m,imperial),unit(m,imperial));
+  else snprintf(out,24,m==Pressure && o.units?"%.2f %s":"%.1f %s",
+                o.displayValue(x,m),o.unit(m));
 }
 void clockLabel(char *s,uint32_t time) {
   if(time) snprintf(s,24,"%02u:%02u UTC",unsigned(time/3600%24),unsigned(time/60%60));
@@ -138,9 +124,16 @@ void miniMap(const Reading &r,Color color) {
   y=std::max(top+7,std::min(seaTop-8,y));
   disc(x,y,7,color);disc(x,y,6,navy);disc(x,y,3,color);
 }
+void gear(int cx,int cy) {
+  for(int i=-11;i<=11;++i) for(int j=-11;j<=11;++j) {
+    int a=abs(i), b=abs(j), rr=i*i+j*j;
+    if (rr<=121 && rr>=16 && (rr<=69 || a<=2 || b<=2 || abs(a-b)<=3))
+      pixel(cx+i,cy+j,mint);
+  }
+}
 void home(const View &v) {
   int m=v.metric;
-  bool us=v.options.units;
+  const auto &o=v.options;
   auto &r=v.feed.data.best[m];
   char s[64];
   for(int i=0;i<3;++i) rect(14,13+i*6,21,2,mint);
@@ -148,12 +141,14 @@ void home(const View &v) {
   if (!v.online) snprintf(s,sizeof s,"%s",v.wifi);
   else if (v.feed.fault) strcpy(s,"Retrying");
   else snprintf(s,sizeof s,"%d buoys",v.feed.data.reporting);
-  center(216,25,small,s,v.online && !v.feed.fault ? muted : gold);
+  center(208,25,small,s,v.online && !v.feed.fault ? muted : gold);
   if(r.id[0]) {
     clockLabel(s,r.timestamp);
-    center(323,25,small,s,muted);
+    center(311,25,small,s,muted);
   }
-  center(430,25,small,v.options.automatic?"AUTO":"HOLD",mint);
+  center(400,25,small,o.automatic?"AUTO":"HOLD",mint);
+  rect(gearLeft,8,1,22,blue);
+  gear((gearLeft+width)/2,19);
   rect(0,37,480,1,blue);
   if(!r.id[0]) {
     auto status=v.online?v.feed.status:v.wifi;
@@ -163,8 +158,8 @@ void home(const View &v) {
            v.feed.fault?"Retrying in one minute":"NOAA National Data Buoy Center");
   } else {
     text(14,60,body,titles[m],accent[m]);
-    snprintf(s,sizeof s,m==Pressure && us?"%.2f":"%.1f",convert(metricValue(r,m),m,us));
-    const char *suffix=unit(m,us);
+    snprintf(s,sizeof s,m==Pressure && o.units?"%.2f":"%.1f",o.displayValue(metricValue(r,m),m));
+    const char *suffix=o.unit(m);
     const Glyph *face=measure(number,s)+measure(body,suffix)>222?compact:number;
     int end=text(11,112,face,s,ink);
     bool temp=m==Cold || m==Warm;
@@ -263,7 +258,7 @@ void list(const View &v) {
     else strcpy(s,saved?"No recent report":"NOAA BuoyCAM");
     text(std::max(104,pos+9),y+24,small,s,ink,335);
     if(v.page==Page::Cams) strcpy(s,"Photo >");
-    else if(r) valueStr(s,metricValue(*r,v.metric),v.metric,v.options.units);
+    else if(r) valueStr(s,metricValue(*r,v.metric),v.metric,v.options);
     else strcpy(s,"--");
     text(465-measure(small,s),y+24,small,s,rank?accent[v.metric]:mint);
   }
@@ -273,26 +268,59 @@ void list(const View &v) {
   if(v.offset) text(14,257,small,"< Previous",mint);
   if(v.offset+5<length) text(409,257,small,"Next >",mint);
 }
+void settingButton(int x,int cy,int w,const char *label,bool selected=false) {
+  Color bg=selected?mint:blue;
+  rect(x+2,cy-17,w-4,34,bg);
+  rect(x,cy-15,w,30,bg);
+  center(x+w/2,cy+6,body,label,selected?navy:ink);
+}
+void choices(int cy,int active,const char *first,const char *second,const char *third=nullptr) {
+  const char *labels[]={first,second,third};
+  int count=third?3:2;
+  int w=(settingsRight-settingsLeft)/count;
+  for(int i=0;i<count;++i)
+    settingButton(settingsLeft+i*w+2,cy,w-4,labels[i],i==active);
+}
+void settingArrows(int cy,const char *value) {
+  settingButton(settingsLeft+2,cy,64,"<");
+  center((settingsRight+settingsLeft)/2,cy+6,body,value,mint);
+  settingButton(settingsRight-66,cy,64,">");
+}
 void settings(const View &v) {
   const auto &o=v.options;
-  header(v.savingError?"Save failed":"Settings");
-  const char *labels[]={"Units","Brightness","Refresh","Auto rotate","Wi-Fi setup"};
-  for(int row=0;row<5;++row) {
-    const int y=40+(row*232)/5;
-    char s[48];
-    switch(row) {
-      case 0: strcpy(s,o.units?"Imperial":"Metric");break;
-      case 1: snprintf(s,sizeof s,"%d%%",20*(o.brightness+1));break;
-      case 2: snprintf(s,sizeof s,"%u min",o.refreshMinutes());break;
-      case 3: if(o.automatic) snprintf(s,sizeof s,"%u sec",o.rotateSeconds());else strcpy(s,"Off");break;
-      default: snprintf(s,sizeof s,"%s",v.wifi);break;
+  header("Settings");
+  if (v.savingError) center(426,26,small,"Save failed",gold);
+  const char *general[]={"Units","Wind speed","Refresh","Wi-Fi setup"};
+  const char *display[]={"Brightness","Auto rotate","Start on","Motion"};
+  const char *tabs[]={"General","Display"};
+  for(int row=0;row<4;++row) {
+    const int cy=40+settingRowHeight*row+settingRowHeight/2;
+    if (row>0) rect(16,cy-settingRowHeight/2,448,1,blue);
+    text(16,cy+6,body,v.displaySettings?display[row]:general[row],ink);
+    char s[20];
+    if (v.displaySettings) {
+      switch(row) {
+        case 0: snprintf(s,sizeof s,"%d%%",20*(o.brightness+1));settingArrows(cy,s);break;
+        case 1:
+          snprintf(s,sizeof s,"%u sec",o.rotateSeconds());
+          settingArrows(cy,o.automatic?s:"Off");
+          break;
+        case 2: settingArrows(cy,nav[o.startMetric]);break;
+        case 3: choices(cy,o.reducedMotion,"Full","Reduced");break;
+      }
+    } else {
+      switch(row) {
+        case 0: choices(cy,o.units,"Metric","Imperial");break;
+        case 1: choices(cy,o.windMode,o.units?"mph":"m/s","km/h","kn");break;
+        case 2: snprintf(s,sizeof s,"%u min",o.refreshMinutes());settingArrows(cy,s);break;
+        case 3:
+          center((settingsRight+settingsLeft)/2,cy+5,small,v.wifi,muted);
+          center(settingsRight-20,cy+6,body,">",mint);
+          break;
+      }
     }
-    rect(15,y+45,450,1,blue);
-    text(17,y+29,body,labels[row],ink);
-    if(row<4) center(254,y+29,body,"<",mint);
-    center(348,y+29,body,s,row==4?muted:mint);
-    center(445,y+29,body,">",mint);
   }
+  buttons(tabs,2,v.displaySettings?1:0);
 }
 
 void station(const View &v) {
@@ -319,7 +347,7 @@ void station(const View &v) {
       else if(i==1) {
         if(isfinite(r->period)) snprintf(s,sizeof s,"%.1f s",r->period);
         else strcpy(s,"--");
-      } else valueStr(s,metricValue(*r,metrics[i]),metrics[i],v.options.units);
+      } else valueStr(s,metricValue(*r,metrics[i]),metrics[i],v.options);
       text(x,y+24,body,s,i==0||i==1||i==5?mint:ink);
     }
   }
@@ -373,7 +401,7 @@ void chart(const View &v) {
   if (!extraReady(v)) return;
   const auto &h=v.extra->history;
   auto value=[&](const extras::Point &p) {
-    return convert(v.graph==0?p.wave:v.graph==1?p.wind:v.graph==2?p.water:p.pressure,m,v.options.units);
+    return v.options.displayValue(v.graph==0?p.wave:v.graph==1?p.wind:v.graph==2?p.water:p.pressure,m);
   };
   unsigned now=v.utc;
   float lo=1e6f,hi=-1e6f,latest=NAN;
@@ -388,7 +416,7 @@ void chart(const View &v) {
   char s[72],t[24];
   clockLabel(t,when);
   snprintf(s,sizeof s,"%s     %.*f %s",labels[v.graph],m==Pressure && v.options.units?2:1,
-           latest,unit(m,v.options.units));
+           latest,v.options.unit(m));
   text(14,65,body,s,accent[m]);
   text(374,65,small,t,muted);
   if (lo==hi) {lo-=.5f;hi+=.5f;}
@@ -453,8 +481,8 @@ void draw(const View &v) {
       header(v.id,r?ocean::light(*r,v.utc):"--");
       if (!r) {banner(105,"No recent observation","Tap to go back");break;}
       char a[24],b[24],s[100];
-      valueStr(a,r->wave,Waves,v.options.units);
-      valueStr(b,r->wind,Wind,v.options.units);
+      valueStr(a,r->wave,Waves,v.options);
+      valueStr(b,r->wind,Wind,v.options);
       snprintf(s,sizeof s,"Waves %s     Wind %s",a,b);
       text(14,254,body,s,ink);
       text(385,253,small,v.parent==Page::Home?"Station >":"< Back",mint);
@@ -484,7 +512,8 @@ void animate(const View &v,float seconds) {
   if(v.page==Page::Home || (v.page==Page::Scene && r)) {
     static const Reading idle={"","",NAN,NAN,NAN,NAN,NAN,NAN,NAN,NAN,0,0};
     ::ocean::draw(frame,v.page==Page::Home?seaTop:40,
-                  v.page==Page::Home?seaBottom:220,seconds,r && r->id[0]?*r:idle,v.utc);
+                  v.page==Page::Home?seaBottom:220,v.options.reducedMotion?0.f:seconds,
+                  r && r->id[0]?*r:idle,v.utc);
   }
 }
 } // namespace screen

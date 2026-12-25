@@ -42,6 +42,7 @@ struct TouchCheck {
     now=500;
     v=current;
     v.page=Page::Home;
+    v.displaySettings=false;
     v.options=Options{};
     v.extra=nullptr;
     v.offset=0;
@@ -133,8 +134,8 @@ private:
     swipe(80,345);
     expect(v.metric==buoy::Rising);
     expect(tap(40,244)==Touch::Repaint && v.metric==buoy::Waves);
-    expect(tap(430,20)==Touch::Save && !v.options.automatic);
-    expect(tap(430,20)==Touch::Save && v.options.automatic);
+    expect(tap(400,20)==Touch::Save && !v.options.automatic);
+    expect(tap(400,20)==Touch::Save && v.options.automatic);
     expect(tap(320,91)==Touch::Repaint && v.page==Page::Map && v.selected());
     back(Page::Menu);
     back(Page::Home);
@@ -210,17 +211,48 @@ private:
     back(Page::Cams);
     back(Page::Menu);
   }
+  // A single contact must not activate a control again on the next page.
+  void oneAction(int x,int y,Touch::Result expected) {
+    const auto press=send(0x81,x,y);
+    const auto release=send(0x80);
+    expect((press==expected && release==Touch::None) ||
+           (press==Touch::None && release==expected));
+  }
   void settings() {
-    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings);
+    v.options=Options{};
     const auto &o=v.options;
-    expect(tap(420,60)==Touch::Save && o.units==1);
-    expect(tap(420,108)==Touch::Save && o.brightness==4);
-    expect(tap(150,108)==Touch::Save && o.brightness==3);
-    expect(tap(420,156)==Touch::Save && o.refreshMinutes()==10);
-    expect(tap(420,204)==Touch::Save && o.rotateSeconds()==60);
-    expect(tap(420,250)==Touch::Setup && v.page==Page::Settings);
+    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings && !v.displaySettings);
+    expect(tap(390,62)==Touch::Save && o.units==1);
+    expect(tap(390,62)==Touch::Repaint && o.units==1);
+    expect(tap(235,62)==Touch::Save && o.units==0);
+    expect(tap(310,106)==Touch::Save && o.windMode==1);
+    expect(tap(420,106)==Touch::Save && o.windMode==2);
+    expect(tap(420,106)==Touch::Repaint && o.windMode==2);
+    expect(tap(205,106)==Touch::Save && o.windMode==0);
+    oneAction(430,150,Touch::Save);
+    expect(o.refreshMinutes()==10);
+    expect(tap(200,150)==Touch::Save && o.refreshMinutes()==5);
+    expect(send(0x81,380,195)==Touch::None);
+    expect(send(0x80)==Touch::Setup && v.page==Page::Settings);
+    expect(tap(360,246)==Touch::Repaint && v.displaySettings);
+    expect(tap(430,62)==Touch::Save && o.brightness==4);
+    expect(tap(200,62)==Touch::Save && o.brightness==3);
+    expect(tap(430,106)==Touch::Save && o.automatic && o.rotateSeconds()==60);
+    expect(tap(200,106)==Touch::Save && o.automatic && o.rotateSeconds()==30);
+    expect(tap(200,150)==Touch::Save && o.startMetric==buoy::Rising);
+    expect(tap(430,150)==Touch::Save && o.startMetric==buoy::Waves);
+    expect(tap(390,195)==Touch::Save && o.reducedMotion==1);
+    expect(tap(390,195)==Touch::Repaint && o.reducedMotion==1);
+    expect(tap(235,195)==Touch::Save && o.reducedMotion==0);
+    expect(tap(120,246)==Touch::Repaint && !v.displaySettings);
     back(Page::Menu);
     expect(tap(360,235)==Touch::Repaint && v.page==Page::Home);
+    oneAction(455,20,Touch::Repaint);
+    expect(v.page==Page::Settings && !v.displaySettings && o.automatic);
+    expect(tap(360,246)==Touch::Repaint && v.displaySettings);
+    expect(tap(430,150)==Touch::Save && o.startMetric==buoy::Wind);
+    back(Page::Home);
+    expect(v.metric==buoy::Waves && o.startMetric==buoy::Wind);
   }
   void invalid() {
     expect(send(0x81,75,20)==Touch::Repaint && v.page==Page::Menu);
