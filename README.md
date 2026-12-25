@@ -12,7 +12,8 @@ Open `JC4827W543-buoy-watch.ino` in Arduino Maker Workshop, select the `buoy-wat
 
 1. On startup the board tries its saved network. Without saved credentials, it displays a temporary Wi-Fi network and a random **eight-digit password**. The code survives a restart during setup. Successful setup, cancellation or a ten-minute timeout retires it.
 2. Join **BuoyWatch-XXXX** on a phone or computer using the eight digits on the display. If your phone or computer remembers an older password, forget the BuoyWatch network before reconnecting. Stay connected if warned that this network has no internet. Open **http://192.168.4.1** and enter the name and password for your 2.4 GHz Wi-Fi.
-3. The setup network closes after a successful connection or ten minutes. The display synchronizes UTC and fetches the station list followed by the latest observations. The network must allow NTP and HTTPS to www.ndbc.noaa.gov.
+3. Check **Show password** to verify the home network password you just typed. Uncheck it to hide the text. The field is masked again on submission, and the page never retrieves a saved password from the board.
+4. The setup network closes after a successful connection or ten minutes. The display synchronizes UTC and fetches the station list followed by the latest observations. The network must allow NTP and HTTPS to www.ndbc.noaa.gov.
 
 To change networks, **hold the top bar for 1.2 seconds and release**. You can also tap the middle of the offline screen when there are no reports. Tap Cancel to exit setup.
 

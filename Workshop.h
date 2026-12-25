@@ -2,6 +2,7 @@
 #include "TouchCheck.h"
 #include <Arduino.h>
 #include <cJSON.h>
+#include <esp_app_desc.h>
 #include <esp_random.h>
 
 namespace workshop {
@@ -35,7 +36,8 @@ inline void request(const char *line, const screen::View &ui, uint16_t *frame, b
 }
 
 inline void tick(const screen::View &ui, uint16_t *frame, bool detected) {
-  static char build[]="dev-" __DATE__ "-" __TIME__;
+  // Identify the complete linked firmware even when this file was cached.
+  static char build[21]="dev-";
   static uint32_t boot=esp_random();
   static uint32_t announced;
   static char line[1536];
@@ -43,7 +45,7 @@ inline void tick(const screen::View &ui, uint16_t *frame, bool detected) {
   static bool tooLong;
   if (!Serial) return;
   if (millis()-announced>=1000) {
-    for (char &c : build) if (c==' ' || c==':') c='-';
+    if (!build[4]) esp_app_get_elf_sha256(build+4,sizeof(build)-4);
     Serial.printf(R"({"amw":1,"type":"ready","firmware":"buoy-watch","build":"%s","boot":"%08lx","tests":["touch"]})" "\n",
                   build,(unsigned long)boot);
     announced=millis();

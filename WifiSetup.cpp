@@ -107,12 +107,23 @@ bool serve() {
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>BuoyWatch Wi-Fi</title>
 <style>body{max-width:28rem;margin:3rem auto;padding:0 1rem;background:#092038;color:#edf8ff;font:17px/1.5 system-ui}
-h1{color:#85edff}input,button{box-sizing:border-box;display:block;width:100%;padding:.7rem;margin:.4rem 0 1rem;border:none;border-radius:6px;font:inherit}
+h1{color:#85edff}input:not([type=checkbox]),button{box-sizing:border-box;display:block;width:100%;padding:.7rem;margin:.4rem 0 1rem;border:none;border-radius:6px;font:inherit}
+#password{margin-bottom:0}.reveal{display:flex;gap:.55rem;align-items:center;min-height:48px;cursor:pointer}
+.reveal input{width:20px;height:20px;accent-color:#85edff;margin:0}
 button{background:#85edff;font-weight:bold;color:#092038}</style>
 <h1>BuoyWatch</h1><p>Connect your display to a 2.4 GHz Wi-Fi network.</p>
 <form method=post action="/join" autocomplete=off>
 <label>Network name<input name=s required autocapitalize=none spellcheck=false maxlength=32></label>
-<label>Password<input type=password name=p maxlength=64 autocomplete=new-password></label>
+<label>Password<input id=password type=password name=p maxlength=64 autocomplete=new-password autocapitalize=none spellcheck=false autocorrect=off></label>
+<label class=reveal><input id=show type=checkbox aria-controls=password autocomplete=off>Show password</label>
+<script>
+const passField=document.getElementById('password'),show=document.getElementById('show');
+function conceal(){show.checked=false;passField.type='password'}
+show.addEventListener('change',()=>{passField.type=show.checked?'text':'password'});
+passField.form.addEventListener('submit',conceal);
+window.addEventListener('pagehide',conceal);
+window.addEventListener('pageshow',conceal);
+</script>
 <input type=hidden name=t value=")PAGE";
     form += token;
     form += R"PAGE("><button>Connect</button></form>)PAGE";
