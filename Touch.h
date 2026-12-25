@@ -5,6 +5,7 @@
 struct Touch {
   using View = screen::View;
   using Page = screen::Page;
+  using SettingsTab = screen::SettingsTab;
   enum Result { None, Repaint, Setup, Cancel, Save, Load };
   bool down=false, consumed=false, setupContact=false;
   uint32_t started=0;
@@ -52,7 +53,7 @@ struct Touch {
   }
   static Result openSettings(View &v) {
     v.origin=v.page;
-    v.displaySettings=false;
+    v.settingsTab=SettingsTab::General;
     v.page=Page::Settings;
     return Repaint;
   }
@@ -64,22 +65,28 @@ struct Touch {
   Result updateSetting(View &v) const {
     const int row=screen::settingRow(y);
     if (row==4) {
-      v.displaySettings=x>=240;
+      v.settingsTab=static_cast<SettingsTab>(x/(screen::width/3));
       return Repaint;
     }
-    if (!v.displaySettings && row==3)
+    const bool general=v.settingsTab==SettingsTab::General;
+    if (general && row==3)
       return screen::settingRow(y0)==3 && abs(x-x0)<24 ? Setup : Repaint;
     if (x<screen::settingsLeft) return Repaint;
     auto &o=v.options;
     constexpr int mid=(screen::settingsLeft+screen::settingsRight)/2;
     constexpr int third=(screen::settingsRight-screen::settingsLeft)/3;
-    if (!v.displaySettings && row==0) return choose(o.units,x>=mid);
-    if (!v.displaySettings && row==1)
+    if (general && row==0) return choose(o.units,x>=mid);
+    if (general && row==1)
       return choose(o.windMode,x<screen::settingsLeft+third?0:x<screen::settingsLeft+2*third?1:2);
-    if (v.displaySettings && row==3) return choose(o.reducedMotion,x>=mid);
+    if (v.settingsTab==SettingsTab::Display && row==3) return choose(o.reducedMotion,x>=mid);
+    if (v.settingsTab==SettingsTab::Time && row==0) return choose(o.useUTC,x>=mid);
     if (x>=screen::settingsLeft+76 && x<screen::settingsRight-76) return Repaint;
     const int step=x<mid?-1:1;
-    if (!v.displaySettings) o.refresh=(o.refresh+step+5)%5;
+    if (v.settingsTab==SettingsTab::Time) {
+      if (row!=1) return Repaint;
+      o.zone=(o.zone+zoneCount+step)%zoneCount;
+    }
+    else if (general) o.refresh=(o.refresh+step+5)%5;
     else if (row==0) o.brightness=(o.brightness+step+5)%5;
     else if (row==2) o.startMetric=(o.startMetric+step+buoy::Count)%buoy::Count;
     else if (!o.automatic) {o.rotation=step>0?0:4;o.automatic=1;}
@@ -113,7 +120,7 @@ struct Touch {
         // scrollable view available for swipes, and the title for a hold.
         const bool immediate=y<40 ? x<100 || x>=370 :
           (v.page==Page::Home && y>=screen::seaBottom) || v.page==Page::Menu ||
-          (v.page==Page::Settings && (v.displaySettings || screen::settingRow(y)!=3)) ||
+          (v.page==Page::Settings && (v.settingsTab!=SettingsTab::General || screen::settingRow(y)!=3)) ||
           (v.page==Page::Station && y>=218) ||
           (v.page==Page::Map && y>=232) ||
           (v.page==Page::Trend && y>=222) ||

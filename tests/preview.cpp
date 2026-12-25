@@ -40,16 +40,53 @@ static void checkOptions() {
   value(buoy::Wind,10,19.43844f,"kn");
   o.reducedMotion=1;
   o.startMetric=buoy::Cold;
+  uint8_t v2[130];
+  memcpy(v2,&o,sizeof(v2));
+  v2[0]=2;
+  Options upgraded;
+  assert(upgraded.restore(v2,sizeof(v2)) && !memcmp(&upgraded,&o,sizeof(o)));
+  assert(upgraded.useUTC==0 && upgraded.zone==0);
+  o.useUTC=1;
+  o.zone=zoneCount-1;
   uint8_t bytes[sizeof(Options)];
   memcpy(bytes,&o,sizeof(o));
   Options copy;
   assert(copy.restore(bytes,sizeof(bytes)) && !memcmp(&copy,&o,sizeof(o)));
   for (size_t i=0;i<sizeof(bytes);++i) assert(!copy.restore(bytes,i));
+  bytes[offsetof(Options,zone)]=zoneCount;
+  assert(!copy.restore(bytes,sizeof(bytes)));
+  bytes[offsetof(Options,zone)]=0;
+  bytes[offsetof(Options,useUTC)]=2;
+  assert(!copy.restore(bytes,sizeof(bytes)));
+  bytes[offsetof(Options,useUTC)]=0;
   bytes[offsetof(Options,windMode)]=3;
   assert(!copy.restore(bytes,sizeof(bytes)));
   old[5]=11;
   assert(!copy.restore(old,sizeof(old)) && !memcmp(&copy,&o,sizeof(o)));
-  puts("Units, v1 migration, saved preferences and invalid records passed");
+  puts("Units, v1/v2 migration, saved time settings and invalid records passed");
+}
+static void checkClock() {
+  Options o;
+  auto check=[&](const char *date,const char *expected) {
+    char result[24];
+    screen::clockLabel(result,buoy::detail::utc(date),o);
+    assert(!strcmp(result,expected));
+  };
+  check("2026 03 08 06 59 ","01:59 EST");
+  check("2026 03 08 07 00 ","03:00 EDT");
+  check("2026 11 01 05 59 ","01:59 EDT");
+  check("2026 11 01 06 00 ","01:00 EST");
+  check("2027 01 01 03 30 ","22:30 EST");
+  check("2028 02 29 05 00 ","00:00 EST");
+  check("","--");
+  o.zone=8; // Newfoundland
+  check("2026 12 25 12 30 ","09:00 NST");
+  check("2026 03 08 05 30 ","03:00 NDT");
+  o.zone=6; // Arizona
+  check("2026 07 01 16 30 ","09:30 MST");
+  o.useUTC=1;
+  check("2026 11 01 06 00 ","06:00 UTC");
+  puts("Local clock, UTC, DST boundaries, midnight and half-hour zones passed");
 }
 static void save(const char *name) {
   FILE *f = fopen(name, "wb");
@@ -65,6 +102,7 @@ static void save(const char *name) {
 int main(int argc,char **argv) {
   if (argc<4) return 1;
   checkOptions();
+  checkClock();
   static buoy::Catalog catalog;
   static buoy::History history;
   static Stations stations;
@@ -138,9 +176,14 @@ int main(int argc,char **argv) {
   render(Page::Scene,"scene.ppm");
   render(Page::Menu,"menu.ppm");
   render(Page::Settings,"settings.ppm");
-  v.displaySettings=true;
+  v.settingsTab=screen::SettingsTab::Display;
   render(Page::Settings,"display.ppm");
-  v.displaySettings=false;
+  v.settingsTab=screen::SettingsTab::Time;
+  render(Page::Settings,"time.ppm");
+  v.options.useUTC=1;
+  render(Page::Settings,"time-utc.ppm");
+  v.options.useUTC=0;
+  v.settingsTab=screen::SettingsTab::General;
   v.options.units=1;
   render(Page::Settings,"imperial.ppm");
   render(Page::Station,"detail-us.ppm");
@@ -176,6 +219,11 @@ int main(int argc,char **argv) {
     strcpy(extra.id,v.id);
     v.extra=&extra;
     render(Page::Trend,"trend.ppm");
+    std::vector<uint16_t> plotted(pixels+70*480,pixels+217*480);
+    v.options.useUTC=1;
+    screen::draw(v);
+    assert(!memcmp(plotted.data(),pixels+70*480,plotted.size()*sizeof(uint16_t)));
+    v.options.useUTC=0;
   }
   screen::setupPage("BuoyWatch-ABCD","84729316","Ready for setup");
   save("setup.ppm");

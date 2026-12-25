@@ -41,7 +41,7 @@ void applySettings(bool save) {
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v2",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v3",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
@@ -197,8 +197,8 @@ void begin() {
     Preferences saved;
     if (saved.begin("buoywatch",false)) {
       uint8_t record[sizeof(Options)];
-      // Keep the old key intact and use defaults for the three new options.
-      for (const char *key: {"settings-v2","settings-v1"}) {
+      // Retain existing settings and favorites when upgrading older records.
+      for (const char *key: {"settings-v3","settings-v2","settings-v1"}) {
         if (!saved.isKey(key)) continue;
         const size_t length=saved.getBytes(key,record,sizeof(record));
         if (ui.options.restore(record,length)) break;
@@ -247,7 +247,10 @@ void tick() {
     dirty = true;
     Serial.printf("[WiFi] %s\n",hint);
   }
-  ui.utc=time(nullptr);
+  const uint32_t now=time(nullptr);
+  if (ui.page==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Time &&
+      !net::inSetup() && now/60!=ui.utc/60) dirty=true;
+  ui.utc=now;
   if (readFeed(ui.feed,*stations)) {
     static bool hadData = false;
     if (!hadData && ui.feed.data.reporting) changed = millis();

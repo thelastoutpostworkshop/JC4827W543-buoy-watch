@@ -11,6 +11,7 @@ constexpr int cancelLeft=284, cancelTop=208;
 constexpr int gearLeft=432, settingsLeft=158, settingsRight=464, settingRowHeight=44;
 inline int settingRow(int y) { return y>=seaBottom?4:(y-40)*4/(seaBottom-40); }
 enum class Page { Home, Menu, Map, Top, Saved, Cams, Settings, Station, Scene, Trend, Photo };
+enum class SettingsTab { General, Display, Time };
 
 struct View {
   Feed feed{};
@@ -19,7 +20,7 @@ struct View {
   const extras::Result *extra = nullptr;
   const char *wifi="Offline";
   bool online=false, savingError=false;
-  bool displaySettings=false;
+  SettingsTab settingsTab=SettingsTab::General;
   Page page=Page::Home, origin=Page::Home, parent=Page::Home;
   int metric=0, offset=0, graph=0, photoX=0;
   uint32_t utc=0;
@@ -50,6 +51,7 @@ struct View {
   }
 };
 void begin(uint16_t *pixels);
+void clockLabel(char *out,uint32_t utc,const Options &o);
 void draw(const View &v);
 void slide(const uint16_t *previous, int distance);
 void animate(const View &v, float seconds);

@@ -4,21 +4,43 @@
 #include <stdint.h>
 #include <string.h>
 
+// These indices are persisted. Append new presets without reordering them.
+struct ClockZone {
+  const char *name, *standard, *daylight;
+  int minutes;
+};
+constexpr ClockZone clockZones[]={
+  {"Eastern",      "EST","EDT",-300},
+  {"Central",      "CST","CDT",-360},
+  {"Mountain",     "MST","MDT",-420},
+  {"Pacific",      "PST","PDT",-480},
+  {"Alaska",       "AKST","AKDT",-540},
+  {"Hawaii",       "HST",nullptr,-600},
+  {"Arizona",      "MST",nullptr,-420},
+  {"Saskatchewan", "CST",nullptr,-360},
+  {"Newfoundland", "NST","NDT",-210},
+  {"Atlantic",     "AST","ADT",-240}
+};
+constexpr int zoneCount=sizeof(clockZones)/sizeof(clockZones[0]);
+
 // Store station IDs, never their changing rank or position within the feed.
 struct Options {
-  uint8_t version=2, units=0, brightness=3, refresh=0, rotation=2, count=0, automatic=1;
+  uint8_t version=3, units=0, brightness=3, refresh=0, rotation=2, count=0, automatic=1;
   char saved[10][12]{};
-  // The previous settings record ends here. Append new fields after the IDs.
+  // Older records end before windMode (v1) or useUTC (v2).
   uint8_t windMode=0, startMetric=buoy::Waves, reducedMotion=0;
+  uint8_t useUTC=0, zone=0;
 
   bool restore(const uint8_t *bytes,size_t size) {
     static_assert(offsetof(Options,windMode)==127,"Unexpected v1 layout");
-    if (!bytes) return false;
-    const bool legacy=size==offsetof(Options,windMode) && bytes[0]==1;
-    if (!legacy && (size!=sizeof(Options) || bytes[0]!=2)) return false;
+    static_assert(offsetof(Options,useUTC)==130,"Unexpected v2 layout");
+    if (!bytes || !size) return false;
+    if (!(bytes[0]==1 && size==offsetof(Options,windMode)) &&
+        !(bytes[0]==2 && size==offsetof(Options,useUTC)) &&
+        !(bytes[0]==3 && size==sizeof(Options))) return false;
     Options candidate;
     memcpy(&candidate,bytes,size);
-    candidate.version=2;
+    candidate.version=3;
     if (!candidate.valid()) return false;
     *this=candidate;
     return true;
@@ -54,8 +76,9 @@ struct Options {
     return secs[rotation];
   }
   bool valid() const {
-    if (version!=2 || units>1 || brightness>4 || refresh>4 || rotation>4 || automatic>1 ||
-        count>10 || windMode>2 || startMetric>=buoy::Count || reducedMotion>1)
+    if (version!=3 || units>1 || brightness>4 || refresh>4 || rotation>4 || automatic>1 ||
+        count>10 || windMode>2 || startMetric>=buoy::Count || reducedMotion>1 ||
+        useUTC>1 || zone>=zoneCount)
       return false;
     for (int i=0;i<count;++i)
       if (!saved[i][0] || saved[i][11] || strspn(saved[i],"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")!=strlen(saved[i]))

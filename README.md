@@ -6,7 +6,7 @@ BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find 
 
 ![BuoyWatch dashboard with the Settings gear at the top right and 5.8 m waves at station 44097](docs/waves.png)
 
-In this example, station **44097** near Block Island reported **5.8 m** waves at **12:30 UTC**. Switch to Imperial in [Settings](#settings) and the same reading appears as **19.0 ft**. To see whether waves are building or easing, tap **Waves**, then the large number, then **24 hours**.
+In this example, station **44097** near Block Island reported **5.8 m** waves at **07:30 EST** (12:30 UTC). Switch to Imperial in [Settings](#settings) and the same reading appears as **19.0 ft**. To see whether waves are building or easing, tap **Waves**, then the large number, then **24 hours**.
 
 ## Wi-Fi setup
 
@@ -22,7 +22,7 @@ The setup code stays valid if the board restarts during setup. It expires when s
 
 ## Dashboard
 
-The large number is the leading reading for the selected category. The station ID and name appear beneath it. The top bar shows the number of reporting buoys and the observation time in **UTC**. The small map marks the station’s location.
+The large number is the leading reading for the selected category. The station ID and name appear beneath it. The top bar shows the number of reporting buoys and the observation time in your [selected time zone](#time). The small map marks the station’s location.
 
 | On the dashboard | What happens |
 | --- | --- |
@@ -103,7 +103,7 @@ Tap **Ocean** to watch the illustrated buoy bob and tilt. Wave height and period
 Tap **24 hours** to download the station’s recent history. You can see earlier readings as soon as they load, even if you just powered on the board.
 
 - Tap **Waves**, **Wind**, **Water** or **Pressure**, or swipe sideways to switch charts. **Water** shows water temperature.
-- Read from left to right, from 24 hours ago to now. The white dot marks the latest available measurement. Its value and UTC time appear above the chart.
+- Read from left to right, from 24 hours ago to now. The white dot marks the latest available measurement. Its value and observation time appear above the chart.
 - Tap **Refresh** to request newer observations. If one chart is empty, try another measurement.
 
 ### Buoy cameras
@@ -114,7 +114,7 @@ Some buoys have no camera, and even a listed camera may have no recent picture. 
 
 ## Settings
 
-Tap the **gear** at the far right of the dashboard or open **Explore → Settings**. Choose **General** or **Display** at the bottom. Changes save automatically. Your favorites and existing settings carry over when you upgrade.
+Tap the **gear** at the far right of the dashboard or open **Explore → Settings**. Choose **General**, **Display** or **Time** at the bottom. Changes save automatically. Your favorites and existing settings carry over when you upgrade.
 
 | General | Display |
 | --- | --- |
@@ -133,6 +133,16 @@ Tap the **gear** at the far right of the dashboard or open **Explore → Setting
 - **Auto rotate** — Use the arrows to change category every 10, 15, 30, 60 or 120 seconds, or choose **Off** for [HOLD](#auto-and-hold). The default is 30 seconds.
 - **Start on** — Choose any of the six categories for the next startup. The default is **Waves**.
 - **Motion** — **Full** (default) animates the ocean and slides between categories during automatic rotation. **Reduced** keeps the ocean still and switches categories instantly. **AUTO** continues to rotate until you choose **HOLD**.
+
+### Time
+
+![Time settings comparing Eastern time with UTC](docs/time.png)
+
+Choose **Local** or **UTC** under **Show time**. Use the arrows beside **Local zone** to choose your time zone. The two clocks show the current date and time side by side. The dashboard, station details, wave time and charts show when the buoy took each reading.
+
+**Local** defaults to **Eastern** (Toronto). The display uses **EST** in winter and **EDT** during daylight saving time. Each timestamp uses the offset in effect when the reading was taken. Switching to UTC keeps your local zone saved.
+
+The available presets are Eastern, Central, Mountain, Pacific, Alaska, Hawaii, Arizona, Saskatchewan, Newfoundland and Atlantic. Hawaii, Arizona and Saskatchewan use fixed offsets. The other presets follow the North American daylight saving schedule. The ocean scene always follows daylight at the buoy’s location.
 
 ## Missing or delayed readings
 

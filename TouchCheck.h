@@ -9,6 +9,7 @@
 // user's current view, changing network credentials or cancelling setup.
 struct TouchCheck {
   using Page = screen::Page;
+  using Tab = screen::SettingsTab;
   Touch input;
   screen::View v;
   uint32_t now = 500;
@@ -42,7 +43,7 @@ struct TouchCheck {
     now=500;
     v=current;
     v.page=Page::Home;
-    v.displaySettings=false;
+    v.settingsTab=Tab::General;
     v.options=Options{};
     v.extra=nullptr;
     v.offset=0;
@@ -218,10 +219,33 @@ private:
     expect((press==expected && release==Touch::None) ||
            (press==Touch::None && release==expected));
   }
+  void timeSettings() {
+    const auto &o=v.options;
+    constexpr uint32_t winter=1798201800U; // 2026-12-25 12:30 UTC
+    constexpr uint32_t summer=1782923400U; // 2026-07-01 16:30 UTC
+    char out[24]{};
+    expect(tap(400,246)==Touch::Repaint && v.settingsTab==Tab::Time);
+    expect(o.useUTC==0 && o.zone==0);
+    screen::clockLabel(out,winter,o);
+    expect(!strcmp(out,"07:30 EST"));
+    screen::clockLabel(out,summer,o);
+    expect(!strcmp(out,"12:30 EDT"));
+    expect(tap(390,62)==Touch::Save && o.useUTC==1);
+    expect(tap(390,62)==Touch::Repaint && o.useUTC==1);
+    // Editing the preferred zone must leave an active UTC clock unchanged.
+    expect(tap(430,106)==Touch::Save && o.zone==1 && o.useUTC==1);
+    screen::clockLabel(out,winter,o);
+    expect(!strcmp(out,"12:30 UTC"));
+    expect(tap(235,62)==Touch::Save && o.useUTC==0 && o.zone==1);
+    expect(tap(235,62)==Touch::Repaint && o.useUTC==0 && o.zone==1);
+    expect(tap(200,106)==Touch::Save && o.zone==0 && o.useUTC==0);
+    screen::clockLabel(out,winter,o);
+    expect(!strcmp(out,"07:30 EST"));
+  }
   void settings() {
     v.options=Options{};
     const auto &o=v.options;
-    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings && !v.displaySettings);
+    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings && v.settingsTab==Tab::General);
     expect(tap(390,62)==Touch::Save && o.units==1);
     expect(tap(390,62)==Touch::Repaint && o.units==1);
     expect(tap(235,62)==Touch::Save && o.units==0);
@@ -234,7 +258,7 @@ private:
     expect(tap(200,150)==Touch::Save && o.refreshMinutes()==5);
     expect(send(0x81,380,195)==Touch::None);
     expect(send(0x80)==Touch::Setup && v.page==Page::Settings);
-    expect(tap(360,246)==Touch::Repaint && v.displaySettings);
+    expect(tap(240,246)==Touch::Repaint && v.settingsTab==Tab::Display);
     expect(tap(430,62)==Touch::Save && o.brightness==4);
     expect(tap(200,62)==Touch::Save && o.brightness==3);
     expect(tap(430,106)==Touch::Save && o.automatic && o.rotateSeconds()==60);
@@ -244,12 +268,13 @@ private:
     expect(tap(390,195)==Touch::Save && o.reducedMotion==1);
     expect(tap(390,195)==Touch::Repaint && o.reducedMotion==1);
     expect(tap(235,195)==Touch::Save && o.reducedMotion==0);
-    expect(tap(120,246)==Touch::Repaint && !v.displaySettings);
+    timeSettings();
+    expect(tap(80,246)==Touch::Repaint && v.settingsTab==Tab::General);
     back(Page::Menu);
     expect(tap(360,235)==Touch::Repaint && v.page==Page::Home);
     oneAction(455,20,Touch::Repaint);
-    expect(v.page==Page::Settings && !v.displaySettings && o.automatic);
-    expect(tap(360,246)==Touch::Repaint && v.displaySettings);
+    expect(v.page==Page::Settings && v.settingsTab==Tab::General && o.automatic);
+    expect(tap(240,246)==Touch::Repaint && v.settingsTab==Tab::Display);
     expect(tap(430,150)==Touch::Save && o.startMetric==buoy::Wind);
     back(Page::Home);
     expect(v.metric==buoy::Waves && o.startMetric==buoy::Wind);
