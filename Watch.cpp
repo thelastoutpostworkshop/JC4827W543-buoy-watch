@@ -11,6 +11,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <Preferences.h>
+#include <atomic>
 #include <new>
 
 namespace watch {
@@ -26,6 +27,12 @@ bool pwm;
 uint16_t *frame,*previousCard;
 bool touchReady, ready, dirty = true;
 uint32_t changed, lastFrame, lastMedia;
+bool manualInput;
+Touch touch;
+struct Sample { uint32_t at; uint8_t report[6]; };
+QueueHandle_t samples;
+std::atomic<unsigned> touchErrors{0}, longestPoll{0};
+uint32_t longestLoop, lastLoop, longestRender;
 
 void applySettings(bool save) {
   const auto &o=ui.options;
@@ -57,27 +64,70 @@ bool readTouchReg(uint16_t address, uint8_t *data, size_t count) {
   return true;
 }
 
-void pollTouch() {
-  static uint32_t last;
-  static Touch touch;
-  uint32_t now = millis();
-  if (!touchReady || now-last < 12) return;
-  last = now;
-  uint8_t report[6];
-  // Between GT911 reports the ready bit is clear, even during a continuous swipe.
-  if (!readTouchReg(GT911_POINT_INFO,report,sizeof report) || !(report[0]&0x80)) return;
+bool acknowledge() {
   Wire.beginTransmission(GT911_ADDR1);
   Wire.write(highByte(GT911_POINT_INFO));
   Wire.write(lowByte(GT911_POINT_INFO));
   Wire.write(uint8_t(0));
-  Wire.endTransmission();
-  auto result = touch.update(report,now,ui,net::inSetup());
+  return Wire.endTransmission()==0;
+}
+
+// The panel must be read and acknowledged even during a full LCD transfer.
+// Only this task accesses Wire after startup. The main task owns UI state.
+void samplePanel(void *) {
+  uint32_t last=millis();
+  uint8_t previous[6]{};
+  unsigned failures=0;
+  for (;;) {
+    delay(5);
+    Sample s{millis(),{}};
+    uint32_t gap=s.at-last;
+    last=s.at;
+    if (gap>longestPoll.load()) longestPoll=gap;
+    bool ok=readTouchReg(GT911_POINT_INFO,s.report,sizeof s.report);
+    if (ok && (s.report[0]&0x80)) ok=acknowledge();
+    if (!ok) {
+      ++touchErrors;
+      // Cancel, never infer a release from missing samples or failed reads.
+      if (++failures!=3 || !(previous[0]&15)) continue;
+      s.report[0]=0x82;
+    } else {
+      failures=0;
+      if (!(s.report[0]&0x80)) continue;
+    }
+    int count=s.report[0]&15;
+    bool motion=count==1 && (previous[0]&15)==1;
+    if (motion && !memcmp(previous+2,s.report+2,4)) continue;
+    if (motion && uxQueueSpacesAvailable(samples)<=3) continue;
+    if (!count && !(previous[0]&15)) continue;
+    memcpy(previous,s.report,sizeof previous);
+    xQueueSend(samples,&s,portMAX_DELAY);
+  }
+}
+
+void handleSample(const Sample &sample) {
+  const bool first=!touch.down && (sample.report[0]&15)==1;
+  auto result=touch.update(sample.report,sample.at,ui,net::inSetup());
+  if (first) {
+    changed=sample.at;
+    manualInput=true;
+  }
   if (result == Touch::None) return;
   if (result == Touch::Setup) net::requestSetup();
+  if (result == Touch::Cancel) {
+    net::cancelSetup();
+    Touch::select(ui,ui.metric);
+  }
   if (result == Touch::Save) applySettings(true);
   if (result == Touch::Load) requestMedia();
-  changed = now;
+  changed=sample.at;
+  manualInput=true;
   dirty = true;
+#if BUOYWATCH_DEVELOPER
+  if (Serial && Serial.availableForWrite()>=88 && (first || !touch.down))
+    Serial.printf("[Touch] action=%d page=%d pending=%lums\n",int(result),int(ui.page),
+                  (unsigned long)(millis()-sample.at));
+#endif
 }
 
 void render() {
@@ -85,10 +135,11 @@ void render() {
   static uint32_t slideStarted;
   const bool home=ui.page==screen::Page::Home;
   bool showSea=!net::inSetup() && (home || ui.page==screen::Page::Scene);
-  if (!dirty && (!showSea || millis()-lastFrame < (direction?24:65))) return;
+  if (manualInput && direction) {direction=0;dirty=true;}
+  if (!dirty && (!showSea || touch.down || millis()-lastFrame < (direction?24:65))) return;
   lastFrame = millis();
   const int metric=home && showSea ? ui.metric : -1;
-  if (metric<0) direction=0;
+  if (metric<0 || manualInput) direction=0;
   else if (lastMetric>=0 && lastMetric!=metric && previousCard) {
     memcpy(previousCard,frame+screen::cardTop*screen::width,screen::cardPixels*sizeof(*frame));
     direction=(metric-lastMetric+buoy::Count)%buoy::Count<=buoy::Count/2?1:-1;
@@ -112,12 +163,18 @@ void render() {
   int first = dirty ? 0 : redraw ? screen::cardTop : home ? screen::seaTop : 40;
   int last = dirty ? screen::height : home ? screen::seaBottom : 220;
   lcd.draw16bitRGBBitmap(0,first,frame+first*screen::width,screen::width,last-first);
+  longestRender=max(longestRender,uint32_t(millis()-lastFrame));
   dirty = false;
 }
 } // namespace
 
 void begin() {
   Serial.begin(115200);
+  // HWCDC retries up to 20 times. A plugged-in host with a closed monitor
+  // must not stall touch processing for seconds when its TX buffer fills.
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+  Serial.setTxTimeoutMs(1);
+#endif
   pinMode(backlight,OUTPUT);
   digitalWrite(backlight,LOW);
   delay(400);
@@ -150,7 +207,14 @@ void begin() {
   Wire.setClock(400000);
   Wire.setTimeOut(15);
   uint8_t id[4]{};
-  touchReady = readTouchReg(GT911_PRODUCT_ID,id,sizeof id) && !memcmp(id,"911",3);
+  for (int i=0;i<4 && !touchReady;++i) {
+    touchReady=readTouchReg(GT911_PRODUCT_ID,id,sizeof id) && !memcmp(id,"911",3);
+    if (!touchReady) delay(10);
+  }
+  if (touchReady) {
+    samples=xQueueCreate(32,sizeof(Sample));
+    touchReady=samples && xTaskCreatePinnedToCore(samplePanel,"GT911",4096,nullptr,2,nullptr,1)==pdPASS;
+  }
   Serial.printf("[LCD] NV3041A initialized, GT911 %s\n",touchReady?"ready":"unavailable");
   net::begin();
   changed = millis();
@@ -159,6 +223,12 @@ void begin() {
 
 void tick() {
   if (!ready) { delay(500); return; }
+  uint32_t loopTime=millis();
+  if (lastLoop) longestLoop=max(longestLoop,uint32_t(loopTime-lastLoop));
+  lastLoop=loopTime;
+  manualInput=false;
+  Sample s;
+  while (touchReady && xQueueReceive(samples,&s,0)==pdTRUE) handleSample(s);
   net::tick();
   const char *hint = net::setupHint();
   bool online = WiFi.status() == WL_CONNECTED;
@@ -185,11 +255,10 @@ void tick() {
     ui.photoX=0;
     dirty=true;
   }
-  pollTouch();
   if ((ui.page==screen::Page::Trend || ui.page==screen::Page::Photo) &&
       !net::inSetup() && ui.online && millis()-lastMedia>=ui.options.refreshMinutes()*60000UL)
     requestMedia();
-  if (ui.options.automatic && ui.page==screen::Page::Home && !net::inSetup() &&
+  if (!touch.down && ui.options.automatic && ui.page==screen::Page::Home && !net::inSetup() &&
       ui.feed.data.reporting && millis()-changed>=ui.options.rotateSeconds()*1000UL) {
     for (int i=1;i<=buoy::Count;++i) {
       int next = (ui.metric+i)%buoy::Count;
@@ -208,11 +277,17 @@ void tick() {
   static uint32_t lastLog = 0;
   if (millis()-lastLog >= 15000) {
     lastLog=millis();
+    if (Serial && Serial.availableForWrite()>=110)
+      Serial.printf("[Touch] max poll=%ums loop=%lums draw=%lums errors=%u setup=%d\n",
+        longestPoll.load(),(unsigned long)longestLoop,(unsigned long)longestRender,
+        touchErrors.load(),int(net::inSetup()));
+    longestLoop=longestRender=0;
+    longestPoll=0;
     Serial.printf("[BuoyWatch] uptime=%lus WiFi=%s NOAA=%s buoys=%d waves=%d cams=%d heap=%lu PSRAM=%lu\n",
       (unsigned long)(lastLog/1000),ui.wifi,ui.feed.status,ui.feed.data.reporting,
       ui.feed.data.waveCount,stations->cameras.count,(unsigned long)ESP.getFreeHeap(),
       (unsigned long)ESP.getFreePsram());
   }
-  delay(4);
+  delay(1);
 }
 } // namespace watch

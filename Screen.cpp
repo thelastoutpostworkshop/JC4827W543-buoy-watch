@@ -430,9 +430,10 @@ void setupPage(const char *ap, const char *password, const char *hint) {
   text(150,131,title,password,gold);
   text(18,164,body,"2   Open this address in a browser",ink);
   text(48,198,title,"http://192.168.4.1",mint);
-  rect(0,218,480,54,blue);
-  text(18,250,small,hint,ink);
-  text(370,251,body,"Cancel",mint);
+  rect(0,cancelTop,width,height-cancelTop,blue);
+  text(16,245,small,hint,ink,cancelLeft-8);
+  rect(cancelLeft+4,cancelTop+5,width-cancelLeft-10,height-cancelTop-10,mint);
+  center((width+cancelLeft)/2,247,body,"Cancel",navy);
 }
 
 

@@ -26,8 +26,9 @@ struct TouchCheck {
     return input.update(report,now,v,portal);
   }
   Touch::Result tap(int x,int y,bool portal=false) {
-    send(0x81,x,y,portal);
-    return send(0x80,0,0,portal);
+    auto press=send(0x81,x,y,portal);
+    auto release=send(0x80,0,0,portal);
+    return press==Touch::None ? release : press;
   }
   void swipe(int from,int to) {
     send(0x81,from,86);
@@ -222,14 +223,26 @@ private:
     expect(tap(360,235)==Touch::Repaint && v.page==Page::Home);
   }
   void invalid() {
-    send(0x81,75,20);
+    expect(send(0x81,75,20)==Touch::Repaint && v.page==Page::Menu);
+    expect(send(0x81,360,80)==Touch::None && v.page==Page::Menu);
+    expect(send(0x80)==Touch::None && v.page==Page::Menu);
+    back(Page::Home);
+    expect(send(0x81,115,246)==Touch::Repaint && v.metric==buoy::Wind);
+    expect(send(0x80)==Touch::None && v.metric==buoy::Wind);
+    expect(tap(40,246)==Touch::Repaint && v.metric==buoy::Waves);
+    send(0x81,220,20);
     now+=1300;
     expect(send(0x80)==Touch::Setup);
     expect(tap(95,240,true)==Touch::None);
-    expect(tap(409,240,true)==Touch::Setup);
+    expect(send(0x81,409,240,true)==Touch::Cancel);
+    expect(send(0x81,424,250,false)==Touch::None);
+    expect(send(0x80)==Touch::None && v.metric==buoy::Waves && v.page==Page::Home);
+    expect(tap(290,213,true)==Touch::Cancel);
+    expect(tap(479,271,true)==Touch::Cancel);
+    expect(tap(180,140,true)==Touch::None);
     expect(tap(480,240)==Touch::None && v.metric==buoy::Waves);
     expect(tap(240,272)==Touch::None && v.metric==buoy::Waves);
-    send(0x81,125,230);
+    send(0x81,125,100);
     send(0x82);
     expect(send(0x80)==Touch::None && v.metric==buoy::Waves);
   }

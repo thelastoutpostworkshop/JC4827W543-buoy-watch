@@ -5,8 +5,8 @@
 struct Touch {
   using View = screen::View;
   using Page = screen::Page;
-  enum Result { None, Repaint, Setup, Save, Load };
-  bool down=false;
+  enum Result { None, Repaint, Setup, Cancel, Save, Load };
+  bool down=false, consumed=false, setupContact=false;
   uint32_t started=0;
   int x0=0,y0=0,x=0,y=0;
 
@@ -68,13 +68,43 @@ struct Touch {
   Result update(const uint8_t *report,uint32_t now,View &v,bool inSetup) {
     if (!(report[0]&0x80)) return None;
     const int points=report[0]&15;
+    // One action per contact. In particular, releasing Cancel must not also
+    // select the dashboard tab underneath it or reopen a network dialog.
+    if (consumed) {
+      if (!points) consumed=down=false;
+      return None;
+    }
     if (points==1) {
       int px=report[2]+report[3]*256,py=report[4]+report[5]*256;
-      if (px>=480 || py>=272) {down=false; return None;}
-      if (!down) {x0=px; y0=py; started=now; down=true;}
+      if (px>=480 || py>=272) {down=false; consumed=true; return None;}
+      if (!down) {
+        x=x0=px; y=y0=py; started=now; down=true;
+        setupContact=inSetup;
+        if (inSetup) {
+          if (x>=screen::cancelLeft && y>=screen::cancelTop) {
+            consumed=true;
+            return Cancel;
+          }
+          return None;
+        }
+        // Direct controls act on the first sample. Keep the body of a
+        // scrollable view available for swipes, and the title for a hold.
+        const bool immediate=y<40 ? x<100 || x>=370 :
+          (v.page==Page::Home && y>=screen::seaBottom) || v.page==Page::Menu ||
+          (v.page==Page::Settings && y<225) ||
+          (v.page==Page::Station && y>=218) ||
+          (v.page==Page::Map && y>=232) ||
+          (v.page==Page::Trend && y>=222) ||
+          ((v.page==Page::Cams || v.page==Page::Saved || v.page==Page::Top) && y>=230);
+        if (immediate) {
+          consumed=true;
+          return act(now,v);
+        }
+        return None;
+      }
       int dx=px-x,dy=py-y;
       x=px;y=py;
-      if (inSetup || started==now || y0<40 || y0>=232) return None;
+      if (setupContact || inSetup || y0<40 || y0>=232) return None;
       if (v.page==Page::Map && (abs(x-x0)>4 || abs(y-y0)>4)) {
         v.map.pan(dx,dy);
         return Repaint;
@@ -87,14 +117,18 @@ struct Touch {
       }
       return None;
     }
-    bool released=down && !points;
+    bool released=down && !points && !setupContact && !inSetup;
     down=false;
-    if (!released) return None;
-    if (inSetup) return y>=217 && x>310 ? Setup : None;
+    consumed=points!=0;
+    return released ? act(now,v) : None;
+  }
+private:
+  Result act(uint32_t now,View &v) {
     const int dx=x-x0,dy=y-y0;
     const bool swipe=abs(dx)>=52 && abs(dx)>abs(dy);
     const int step=dx<0?1:-1;
-    if (abs(dx)<16 && abs(dy)<16 && now-started>=1200 && y0<40) return Setup;
+    if (abs(dx)<16 && abs(dy)<16 && now-started>=1200 && y0<40 && x0>=100 && x0<370)
+      return Setup;
     if (v.page==Page::Home) {
       const auto &winner=v.feed.data.best[v.metric];
       if (swipe) select(v,v.metric+step);
@@ -102,7 +136,8 @@ struct Touch {
       else if (y<40) {
         if(x>=380) {v.options.automatic=!v.options.automatic;return Save;}
         v.page=Page::Menu;
-      } else if (!v.online && !v.feed.data.reporting) return Setup;
+      } else if (!v.online && !v.feed.data.reporting && y>=65 && y<screen::seaTop &&
+                 x>=80 && x<400) return Setup;
       else if (winner.id[0]) {
         if(y>=screen::seaTop) {point(v,winner.id);return openExtra(v,Page::Scene);}
         if(x>=247) {point(v,winner.id);v.page=Page::Map;v.map=buoy::Map{};}
@@ -191,7 +226,6 @@ struct Touch {
     }
     return Repaint;
   }
-private:
   static void stationFromScene(View &v) {
     v.origin=Page::Home;
     v.page=Page::Station;

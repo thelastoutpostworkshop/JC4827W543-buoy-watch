@@ -184,7 +184,8 @@ window.addEventListener('pageshow',conceal);
 
 void runPortal(void*) {
   WiFi.disconnect(false, false, 1000);
-  const bool accepted = WiFi.softAP(apName, apPass, 1, 0, 1) && serve();
+  const bool accepted = !stopRequested && WiFi.softAP(apName, apPass, 1, 0, 1) &&
+                        !stopRequested && serve();
   if (!accepted) WiFi.disconnect(false, false, 1000);
   WiFi.mode(WIFI_STA);
   retireSetupPassword();
@@ -217,16 +218,17 @@ void begin() {
 }
 
 void requestSetup() {
-  if (!ramStorage) return;
-  if (portal) {
-    stopRequested = true;
-    return;
-  }
+  // The previous worker may still be restoring the saved station.
+  if (!ramStorage || portal) return;
   prepareSetupPassword();
   stopRequested = false;
   finished = false;
   hint = "Starting setup...";
   portal = xTaskCreate(runPortal, "wifi-setup", 8192, nullptr, 1, nullptr) == pdPASS;
+}
+
+void cancelSetup() {
+  if (portal) stopRequested=true;
 }
 
 void tick() {
@@ -241,11 +243,12 @@ void tick() {
   }
 }
 
-bool inSetup() { return portal; }
+// Dismiss the screen on the tap, independently of HTTP and radio shutdown.
+bool inSetup() { return portal && !stopRequested; }
 const char* setupName() { return apName; }
 const char* setupPassword() { return apPass; }
 const char* setupHint() {
-  if (portal) return hint.load();
+  if (portal) return stopRequested ? "Reconnecting" : hint.load();
   if (WiFi.status() == WL_CONNECTED) return "Connected";
   return configured && millis() - lastAttempt < connectTimeout ? "Connecting..." : "Offline";
 }

@@ -7,6 +7,7 @@
 namespace screen {
 constexpr int width = 480, height = 272, seaTop = 139, seaBottom = 217;
 constexpr int cardTop=38, cardPixels=width*(seaTop-cardTop);
+constexpr int cancelLeft=284, cancelTop=208;
 enum class Page { Home, Menu, Map, Top, Saved, Cams, Settings, Station, Scene, Trend, Photo };
 
 struct View {

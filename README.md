@@ -25,13 +25,15 @@ Open `JC4827W543-buoy-watch.ino` in Arduino Maker Workshop, select the **buoy-wa
 2. Open [http://192.168.4.1](http://192.168.4.1) and enter your 2.4 GHz network name and password. **Show password** reveals only what you just typed. The form hides it again on submission.
 3. The temporary network closes on success, cancellation or after ten minutes. The setup code survives a restart during setup and expires when setup ends. Allow NTP and HTTPS to `www.ndbc.noaa.gov` for time sync and observations.
 
-To change networks, **hold the top bar for 1.2 seconds and release** or open Wi-Fi setup from Settings. You can also tap the middle of the offline home screen when there are no reports. Tap **Cancel** to exit setup.
+To change networks, **hold the center of the top bar for 1.2 seconds and release** or open Wi-Fi setup from Settings. You can also tap the setup prompt on the offline home screen when there are no reports. Press **Cancel** in the lower right to return immediately to the dashboard. The board restores your previous Wi-Fi connection in the background.
 
 The setup form uses HTTP on the password-protected network. The board stores working credentials locally and never prints them to serial. It checks saved BuoyWatch credentials first, then optional `WIFI_SSID` and `WIFI_PASSWORD` definitions in an untracked `arduino_secrets.h` beside the sketch, then the ESP32's saved station settings.
 
 ## Explore the display
 
 Swipe left or right on the home screen or tap a bottom tab. Tap the large reading for station details, the small map for the world view, or the waves for an animated ocean scene. The top left opens the menu. **AUTO / HOLD** at the top right toggles category rotation. Auto advances every 30 seconds by default and skips empty categories.
+
+Tabs, menu buttons, zoom and Back respond on finger-down. Swipe across the main content area to change categories. The dashboard slides between categories only during automatic rotation. The board samples the touch panel separately from drawing so that screen updates don't block tap detection.
 
 | View | Touch controls |
 | --- | --- |

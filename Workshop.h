@@ -124,7 +124,7 @@ inline void tick(const screen::View &ui, uint16_t *frame, bool detected,bool rec
   if (!Serial) return;
   // Give the first NOAA sync time to finish after USB-triggered resets.
   if (millis()<20000 && (!ui.stations || !ui.stations->cameras.count)) return;
-  if (millis()-announced>=1000) {
+  if (millis()-announced>=1000 && Serial.availableForWrite()>=144) {
     if (!build[4]) esp_app_get_elf_sha256(build+4,sizeof(build)-4);
     Serial.printf(R"({"amw":1,"type":"ready","firmware":"buoy-watch","build":"%s","boot":"%08lx","tests":["touch"]})" "\n",
                   build,(unsigned long)boot);
