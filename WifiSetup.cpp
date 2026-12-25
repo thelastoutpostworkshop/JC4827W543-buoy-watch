@@ -23,7 +23,7 @@ constexpr uint32_t setupDuration = 10 * 60 * 1000;
 constexpr uint32_t connectTimeout = 25000;
 constexpr uint32_t retryInterval = 60000;
 char apName[20];
-char apPass[13];
+char apPass[9];
 bool portal = false;
 bool configured = false;
 bool ramStorage = false;
@@ -35,6 +35,26 @@ std::atomic<const char*> hint{"Offline"};
 // Keep credentials supplied by a previous sketch intact. Trial connections
 // only update the RAM copy. BuoyWatch stores one blob after successful DHCP.
 wifi_config_t previousStation{};
+
+// Serial capture can reset this board. Keep the same eight digits while
+// provisioning is unfinished, then retire them when the portal closes.
+void prepareSetupPassword() {
+  Preferences saved;
+  const bool available = saved.begin("buoywatch", false);
+  uint32_t pin = available && saved.isKey("setup-pin") ? saved.getUInt("setup-pin") : 0;
+  if (pin < 10000000U || pin > 99999999U) {
+    pin = 10000000U + esp_random() % 90000000U;
+    if (!available || saved.putUInt("setup-pin", pin) != sizeof(pin))
+      Serial.println("[WiFi] Setup code valid only until restart");
+  }
+  snprintf(apPass, sizeof(apPass), "%08lu", (unsigned long)pin);
+}
+
+void retireSetupPassword() {
+  Preferences saved;
+  if (saved.begin("buoywatch", false) && saved.isKey("setup-pin"))
+    saved.remove("setup-pin");
+}
 
 bool store(const Credentials& network) {
   Preferences saved;
@@ -156,6 +176,7 @@ void runPortal(void*) {
   const bool accepted = WiFi.softAP(apName, apPass, 1, 0, 1) && serve();
   if (!accepted) WiFi.disconnect(false, false, 1000);
   WiFi.mode(WIFI_STA);
+  retireSetupPassword();
   configured = accepted || connectKnown();
   finished = true;
   vTaskDelete(nullptr);
@@ -190,8 +211,7 @@ void requestSetup() {
     stopRequested = true;
     return;
   }
-  constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  for (size_t i = 0; i < sizeof(apPass) - 1; ++i) apPass[i] = alphabet[esp_random() % 32];
+  prepareSetupPassword();
   stopRequested = false;
   finished = false;
   hint = "Starting setup...";

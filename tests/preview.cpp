@@ -59,6 +59,6 @@ int main(int argc, char **argv) {
   v.metric=0;
   screen::draw(v);
   save("detail.ppm");
-  screen::setupPage("BuoyWatch-ABCD","DEMO12345678","Ready for setup");
+  screen::setupPage("BuoyWatch-ABCD","84729316","Ready for setup");
   save("setup.ppm");
 }

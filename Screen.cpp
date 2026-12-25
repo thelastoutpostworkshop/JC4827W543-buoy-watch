@@ -127,8 +127,8 @@ void setupPage(const char *ap, const char *password, const char *hint) {
   text(18,70,body,"1   Join this Wi-Fi on your phone",ink);
   text(48,99,small,"Network",muted);
   text(150,99,body,ap,mint);
-  text(48,126,small,"Password",muted);
-  text(150,126,body,password,gold);
+  text(48,130,small,"Password",muted);
+  text(150,131,title,password,gold);
   text(18,164,body,"2   Open this address in a browser",ink);
   text(48,198,title,"http://192.168.4.1",mint);
   rect(0,218,480,54,blue);

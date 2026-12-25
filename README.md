@@ -10,8 +10,8 @@ The screenshot is a sample rendered by the firmware's drawing code. The board do
 
 Open `JC4827W543-buoy-watch.ino` in Arduino Maker Workshop, select the `buoy-watch` profile and check your serial port before uploading. The profile uses COM8 and 115200 baud. It targets the ESP32-S3, 4 MB flash with the huge app partition, OPI PSRAM and USB CDC at boot. It pins Arduino-ESP32 3.3.12, GFX Library for Arduino 1.7.0 and TAMC_GT911 1.0.2.
 
-1. On startup the board tries its saved network. Without saved credentials, it displays a temporary Wi-Fi network and password.
-2. Join **BuoyWatch-XXXX** on a phone or computer. Stay connected if warned that this network has no internet. Open **http://192.168.4.1** and enter the name and password for your 2.4 GHz Wi-Fi.
+1. On startup the board tries its saved network. Without saved credentials, it displays a temporary Wi-Fi network and a random **eight-digit password**. The code survives a restart during setup. Successful setup, cancellation or a ten-minute timeout retires it.
+2. Join **BuoyWatch-XXXX** on a phone or computer using the eight digits on the display. If your phone or computer remembers an older password, forget the BuoyWatch network before reconnecting. Stay connected if warned that this network has no internet. Open **http://192.168.4.1** and enter the name and password for your 2.4 GHz Wi-Fi.
 3. The setup network closes after a successful connection or ten minutes. The display synchronizes UTC and fetches the station list followed by the latest observations. The network must allow NTP and HTTPS to www.ndbc.noaa.gov.
 
 To change networks, **hold the top bar for 1.2 seconds and release**. You can also tap the middle of the offline screen when there are no reports. Tap Cancel to exit setup.
