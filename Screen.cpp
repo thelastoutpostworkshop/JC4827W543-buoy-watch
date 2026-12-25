@@ -100,7 +100,7 @@ bool daylightTime(const tm &standard) {
 }
 
 // UTC epochs stay untouched in the feed, charts and solar calculations.
-void formatTime(char *out,uint32_t utc,const ClockZone *zone,char *date=nullptr) {
+void formatTime(char *out,uint32_t utc,const ClockZone *zone,bool hour12,char *date=nullptr) {
   if (date) *date=0;
   time_t seconds=static_cast<time_t>(utc);
   if (zone) seconds+=zone->minutes*60;
@@ -112,7 +112,12 @@ void formatTime(char *out,uint32_t utc,const ClockZone *zone,char *date=nullptr)
     gmtime_r(&seconds,&at);
     suffix=zone->daylight;
   }
-  snprintf(out,24,"%02d:%02d %s",at.tm_hour,at.tm_min,suffix);
+  if (hour12) {
+    const int hour=(at.tm_hour+11)%12+1;
+    snprintf(out,24,"%d:%02d %s %s",hour,at.tm_min,at.tm_hour<12?"AM":"PM",suffix);
+  } else {
+    snprintf(out,24,"%02d:%02d %s",at.tm_hour,at.tm_min,suffix);
+  }
   if (date) strftime(date,24,"%a, %b %d",&at);
 }
 void header(const char *label,const char *action="") {
@@ -168,7 +173,7 @@ void home(const View &v) {
   center(208,25,small,s,v.online && !v.feed.fault ? muted : gold);
   if(r.id[0]) {
     clockLabel(s,r.timestamp,v.options);
-    center(311,25,small,s,muted);
+    center(o.hour12?317:311,25,small,s,muted);
   }
   center(400,25,small,o.automatic?"AUTO":"HOLD",mint);
   rect(gearLeft,8,1,22,blue);
@@ -317,19 +322,22 @@ void timeSettings(const View &v) {
   rect(16,84,448,1,blue);
   text(16,112,body,"Local zone",ink);
   settingArrows(106,clockZones[o.zone].name);
+  rect(16,128,448,1,blue);
+  text(16,156,body,"Format",ink);
+  choices(150,o.hour12?0:1,"12-hour","24-hour");
   if (v.utc<1704067200UL) {
-    center(240,178,small,"Waiting for clock sync",muted);
+    center(240,198,small,"Waiting for clock sync",muted);
     return;
   }
   // Preview both clocks, including the date when midnight differs.
   for (int i=0;i<2;++i) {
     char label[24],date[24];
-    formatTime(label,v.utc,i?nullptr:&clockZones[o.zone],date);
+    formatTime(label,v.utc,i?nullptr:&clockZones[o.zone],o.hour12,date);
     const int x=i?245:16;
-    rect(x,134,219,74,rgb(0x102c41));
-    if (i==o.useUTC) rect(x,134,3,74,mint);
-    center(x+109,160,small,date,muted);
-    center(x+109,191,title,label,i==o.useUTC?mint:ink);
+    rect(x,173,219,41,rgb(0x102c41));
+    if (i==o.useUTC) rect(x,173,3,41,mint);
+    center(x+109,190,body,label,i==o.useUTC?mint:ink);
+    center(x+109,208,small,date,muted);
   }
 }
 void settings(const View &v) {
@@ -399,7 +407,8 @@ void station(const View &v) {
         if(isfinite(r->period)) snprintf(s,sizeof s,"%.1f s",r->period);
         else strcpy(s,"--");
       } else valueStr(s,metricValue(*r,metrics[i]),metrics[i],v.options);
-      text(x,y+24,body,s,i==0||i==1||i==5?mint:ink);
+      const auto *face=i==5 && measure(body,s)>140?small:body;
+      text(x,y+24,face,s,i==0||i==1||i==5?mint:ink);
     }
   }
   const char *labels[]={r?"Ocean":"--","24 hours",r?"Locate":"--","Camera"};
@@ -469,7 +478,7 @@ void chart(const View &v) {
   snprintf(s,sizeof s,"%s     %.*f %s",labels[v.graph],m==Pressure && v.options.units?2:1,
            latest,v.options.unit(m));
   text(14,65,body,s,accent[m]);
-  text(374,65,small,t,muted);
+  text(width-16-measure(small,t),65,small,t,muted);
   if (lo==hi) {lo-=.5f;hi+=.5f;}
   for(int i=0;i<3;++i) {
     int y=84+i*49;
@@ -497,7 +506,7 @@ void chart(const View &v) {
 } // namespace
 
 void clockLabel(char *out,uint32_t utc,const Options &o) {
-  formatTime(out,utc,o.useUTC?nullptr:&clockZones[o.zone]);
+  formatTime(out,utc,o.useUTC?nullptr:&clockZones[o.zone],o.hour12);
 }
 
 void begin(uint16_t *pixels) {frame=pixels;}

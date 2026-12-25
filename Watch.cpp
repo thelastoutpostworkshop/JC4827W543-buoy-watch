@@ -41,7 +41,7 @@ void applySettings(bool save) {
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v3",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v4",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
@@ -198,7 +198,7 @@ void begin() {
     if (saved.begin("buoywatch",false)) {
       uint8_t record[sizeof(Options)];
       // Retain existing settings and favorites when upgrading older records.
-      for (const char *key: {"settings-v3","settings-v2","settings-v1"}) {
+      for (const char *key: {"settings-v4","settings-v3","settings-v2","settings-v1"}) {
         if (!saved.isKey(key)) continue;
         const size_t length=saved.getBytes(key,record,sizeof(record));
         if (ui.options.restore(record,length)) break;

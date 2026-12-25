@@ -136,9 +136,11 @@ Tap the **gear** at the far right of the dashboard or open **Explore → Setting
 
 ### Time
 
-![Time settings comparing Eastern time with UTC](docs/time.png)
+![Time settings showing Eastern time and UTC in 12-hour format](docs/time.png)
 
 Choose **Local** or **UTC** under **Show time**. Use the arrows beside **Local zone** to choose your time zone. The two clocks show the current date and time side by side. The dashboard, station details, wave time and charts show when the buoy took each reading.
+
+Under **Format**, tap **12-hour** for times like **1:05 PM** or **24-hour** for **13:05**. The format applies to both Local and UTC and saves automatically. The default is **24-hour**.
 
 **Local** defaults to **Eastern** (Toronto). The display uses **EST** in winter and **EDT** during daylight saving time. Each timestamp uses the offset in effect when the reading was taken. Switching to UTC keeps your local zone saved.
 

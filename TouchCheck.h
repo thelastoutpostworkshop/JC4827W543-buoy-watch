@@ -225,13 +225,26 @@ private:
     constexpr uint32_t summer=1782923400U; // 2026-07-01 16:30 UTC
     char out[24]{};
     expect(tap(400,246)==Touch::Repaint && v.settingsTab==Tab::Time);
-    expect(o.useUTC==0 && o.zone==0);
+    expect(o.useUTC==0 && o.zone==0 && o.hour12==0);
     screen::clockLabel(out,winter,o);
     expect(!strcmp(out,"07:30 EST"));
     screen::clockLabel(out,summer,o);
     expect(!strcmp(out,"12:30 EDT"));
+    expect(tap(235,150)==Touch::Save && o.hour12==1);
+    expect(tap(235,150)==Touch::Repaint && o.hour12==1);
+    screen::clockLabel(out,winter,o);
+    expect(!strcmp(out,"7:30 AM EST"));
     expect(tap(390,62)==Touch::Save && o.useUTC==1);
     expect(tap(390,62)==Touch::Repaint && o.useUTC==1);
+    screen::clockLabel(out,winter,o);
+    expect(!strcmp(out,"12:30 PM UTC"));
+    constexpr uint32_t midnight=winter-winter%86400U;
+    screen::clockLabel(out,midnight,o);
+    expect(!strcmp(out,"12:00 AM UTC"));
+    screen::clockLabel(out,midnight+12U*3600U,o);
+    expect(!strcmp(out,"12:00 PM UTC"));
+    expect(tap(390,150)==Touch::Save && o.hour12==0);
+    expect(tap(390,150)==Touch::Repaint && o.hour12==0);
     // Editing the preferred zone must leave an active UTC clock unchanged.
     expect(tap(430,106)==Touch::Save && o.zone==1 && o.useUTC==1);
     screen::clockLabel(out,winter,o);

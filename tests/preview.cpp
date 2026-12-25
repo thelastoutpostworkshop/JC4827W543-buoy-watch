@@ -48,11 +48,21 @@ static void checkOptions() {
   assert(upgraded.useUTC==0 && upgraded.zone==0);
   o.useUTC=1;
   o.zone=zoneCount-1;
+  uint8_t v3[132];
+  memcpy(v3,&o,sizeof(v3));
+  v3[0]=3;
+  upgraded.hour12=1;
+  assert(upgraded.restore(v3,sizeof(v3)) && !memcmp(&upgraded,&o,sizeof(o)));
+  assert(upgraded.hour12==0);
+  o.hour12=1;
   uint8_t bytes[sizeof(Options)];
   memcpy(bytes,&o,sizeof(o));
   Options copy;
   assert(copy.restore(bytes,sizeof(bytes)) && !memcmp(&copy,&o,sizeof(o)));
   for (size_t i=0;i<sizeof(bytes);++i) assert(!copy.restore(bytes,i));
+  bytes[offsetof(Options,hour12)]=2;
+  assert(!copy.restore(bytes,sizeof(bytes)));
+  bytes[offsetof(Options,hour12)]=1;
   bytes[offsetof(Options,zone)]=zoneCount;
   assert(!copy.restore(bytes,sizeof(bytes)));
   bytes[offsetof(Options,zone)]=0;
@@ -63,7 +73,7 @@ static void checkOptions() {
   assert(!copy.restore(bytes,sizeof(bytes)));
   old[5]=11;
   assert(!copy.restore(old,sizeof(old)) && !memcmp(&copy,&o,sizeof(o)));
-  puts("Units, v1/v2 migration, saved time settings and invalid records passed");
+  puts("Units, v1/v2/v3 migration, saved time settings and invalid records passed");
 }
 static void checkClock() {
   Options o;
@@ -79,6 +89,17 @@ static void checkClock() {
   check("2027 01 01 03 30 ","22:30 EST");
   check("2028 02 29 05 00 ","00:00 EST");
   check("","--");
+  o.hour12=1;
+  check("","--");
+  check("2027 01 01 04 59 ","11:59 PM EST");
+  check("2027 01 01 05 00 ","12:00 AM EST");
+  check("2027 01 01 16 59 ","11:59 AM EST");
+  check("2027 01 01 17 00 ","12:00 PM EST");
+  check("2027 01 01 18 05 ","1:05 PM EST");
+  check("2026 03 08 07 00 ","3:00 AM EDT");
+  check("2026 11 01 05 15 ","1:15 AM EDT");
+  check("2026 11 01 06 15 ","1:15 AM EST");
+  o.hour12=0;
   o.zone=8; // Newfoundland
   check("2026 12 25 12 30 ","09:00 NST");
   check("2026 03 08 05 30 ","03:00 NDT");
@@ -86,6 +107,10 @@ static void checkClock() {
   check("2026 07 01 16 30 ","09:30 MST");
   o.useUTC=1;
   check("2026 11 01 06 00 ","06:00 UTC");
+  o.hour12=1;
+  check("2026 11 01 00 00 ","12:00 AM UTC");
+  check("2026 11 01 12 00 ","12:00 PM UTC");
+  check("2026 11 01 23 59 ","11:59 PM UTC");
   puts("Local clock, UTC, DST boundaries, midnight and half-hour zones passed");
 }
 static void save(const char *name) {
@@ -180,6 +205,11 @@ int main(int argc,char **argv) {
   render(Page::Settings,"display.ppm");
   v.settingsTab=screen::SettingsTab::Time;
   render(Page::Settings,"time.ppm");
+  v.options.hour12=1;
+  render(Page::Settings,"time-12.ppm");
+  render(Page::Home,"dashboard-12.ppm");
+  render(Page::Station,"station-12.ppm");
+  v.options.hour12=0;
   v.options.useUTC=1;
   render(Page::Settings,"time-utc.ppm");
   v.options.useUTC=0;
@@ -220,6 +250,10 @@ int main(int argc,char **argv) {
     v.extra=&extra;
     render(Page::Trend,"trend.ppm");
     std::vector<uint16_t> plotted(pixels+70*480,pixels+217*480);
+    v.options.hour12=1;
+    render(Page::Trend,"trend-12.ppm");
+    assert(!memcmp(plotted.data(),pixels+70*480,plotted.size()*sizeof(uint16_t)));
+    v.options.hour12=0;
     v.options.useUTC=1;
     screen::draw(v);
     assert(!memcmp(plotted.data(),pixels+70*480,plotted.size()*sizeof(uint16_t)));

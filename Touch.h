@@ -80,6 +80,7 @@ struct Touch {
       return choose(o.windMode,x<screen::settingsLeft+third?0:x<screen::settingsLeft+2*third?1:2);
     if (v.settingsTab==SettingsTab::Display && row==3) return choose(o.reducedMotion,x>=mid);
     if (v.settingsTab==SettingsTab::Time && row==0) return choose(o.useUTC,x>=mid);
+    if (v.settingsTab==SettingsTab::Time && row==2) return choose(o.hour12,x<mid);
     if (x>=screen::settingsLeft+76 && x<screen::settingsRight-76) return Repaint;
     const int step=x<mid?-1:1;
     if (v.settingsTab==SettingsTab::Time) {
