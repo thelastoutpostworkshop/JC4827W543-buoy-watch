@@ -9,6 +9,7 @@ Open [`JC4827W543-buoy-watch.ino`](../JC4827W543-buoy-watch.ino) in Arduino Make
 - **Board** — ESP32-S3, 4 MB flash, Huge APP partition, 8 MB OPI PSRAM and USB CDC at boot.
 - **Display** — NV3041A on QSPI, CS 45, clock 47, D0–D3 on 21, 48, 40, 39 and backlight on GPIO 1.
 - **Capacitive touch** — GT911, SDA 8, SCL 4, INT 3 and reset 38.
+- **Speaker** — P7 on the JC4827W543C. The onboard mono amplifier receives I²S audio on BCLK 42, WS 2 and data 41. See the [board audio example](https://github.com/pschatzmann/arduino-audio-tools/blob/main/examples/examples-custom-boards/esp32-s3-480x272-guition-capacitive-touch-lcd-display/audio-out/audio-out.ino) and [NS4168 timing table on pages 8–9](https://www.chipsourcetek.com/Uploads/file/NS4168.pdf#page=8).
 - **Dependencies** — Arduino-ESP32 3.3.12, GFX Library for Arduino 1.7.0, TAMC_GT911 1.0.2 and JPEGDEC 1.8.4.
 
 After uploading, follow the [Wi-Fi setup instructions](../README.md#wi-fi-setup) to connect the display.
@@ -25,7 +26,7 @@ Build and upload the separate **buoy-watch-dev** profile to expose the Arduino M
 2. Discover the tests on the uploaded board at 115200 baud. Use the firmware and build IDs it announces.
 3. Run **touch** with no parameters and allow 60 seconds for discovery and testing. Disable the setting again after testing if desired.
 
-The test injects GT911 reports into the physical panel's input handler. It exercises tabs, swipes, map layers, station lists, favorites and pins, search and comparison, home coordinates, compass, histories, camera slideshows, storm tools, settings, diagnostics, wake gestures and Wi-Fi setup. A synthetic advisory exercises the storm detail page when the fixture runs. The number of checks depends on the available data. It uses a separate framebuffer and intercepts actions that would write settings, make requests or change Wi-Fi.
+The test injects GT911 reports into the physical panel's input handler. It exercises tabs, swipes, map layers, station lists, favorites and pins, search and comparison, home coordinates, compass, histories, camera slideshows, storm tools, settings, diagnostics, wake gestures, volume boundaries, intro replay and skip, the About page and Wi-Fi setup. A synthetic advisory exercises the storm detail page when the fixture runs. The number of checks depends on the available data. It uses a separate framebuffer and intercepts actions that would write settings, play sound, make requests or change Wi-Fi.
 
 Results include checks, failures, GT911 detection and live wave availability. A test fixture fills gaps in current data. Test orientation and sensitivity on the physical panel.
 
@@ -45,6 +46,8 @@ do
   g++ -std=c++11 -Wall -Wextra "tests/test_$suite.cpp" -o "/tmp/buoy-$suite"
   "/tmp/buoy-$suite"
 done
+g++ -std=c++11 -Wall -Wextra tests/test_intro.cpp Screen.cpp Ocean.cpp -o /tmp/buoy-intro
+/tmp/buoy-intro
 g++ -std=c++11 -Wall -Wextra tests/test_ocean.cpp Ocean.cpp -o /tmp/buoy-ocean
 /tmp/buoy-ocean
 ```
@@ -82,14 +85,32 @@ curl -fsS https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php -o cameras.kml
 ## Data and storage
 
 - `Feed.cpp` downloads public files over HTTPS on a worker task. The main task uses a copied directory, and a dedicated touch task keeps sampling while the display is drawing. Timeline and camera requests use the same worker queue.
-- `Options.h` restores settings versions 1 through 5. New settings use the `settings-v5` key in the `buoywatch` namespace. Home coordinates are local to the device.
+- `Options.h` restores settings versions 1 through 6. New settings use the `settings-v6` key in the `buoywatch` namespace. Home coordinates are local to the device.
 - `obs-v1` stores a compact 17-row snapshot. Cache writes are spaced by at least three hours and skipped when NVS space is low. The worker keeps a more recent copy in RAM. Cached rows do not seed the live history.
 - `log-v1` stores three worldwide extremes, four regional alert states and the last 16 crossings. The main task writes changed records after a short delay. Test views do not write these keys.
 - `WatchData.h` defines the hourly signal thresholds and ranking. `Stations.h` contains geographic windows. Neither the regional windows nor the observation heuristics are official hazard classifications.
 
 For a hardware check, wait for live data, then restart and look for `[Cache] restored` before downloads finish. Confirm the dashboard moves from saved readings to live data. In **Settings → More → System** check the actual Wi-Fi signal, tap all five targets and cycle the LCD colors. To test backlight behavior set a 30-second sleep delay, leave AUTO enabled, let the screen turn off and tap a tab once. The tap should wake the screen without selecting the tab. Restore your normal sleep setting afterwards.
 
+## Startup and speaker
+
+`IntroUI.h` uses elapsed milliseconds for the scene and the four beacon pulses. The animation lasts 3,800 ms while touch, Wi-Fi and data updates continue. The first press exits the intro, requests a short fade and consumes the contact through release. The speaker worker sends 48 kHz signed 16-bit PCM to both I²S slots. It uses a gain table, five-millisecond fades and zero-filled DMA buffers when idle. A speaker initialization failure leaves the display usable.
+
+For a device check, capture startup at 115200 baud. Look for `[Speaker] Ready` followed by `[Speaker] Completed 182400 samples` when the intro is enabled and volume is above zero. **Test sound** in the Sound tab plays the same clip. Serial messages confirm output to I²S. Verify the actual loudness with the connected speaker.
+
+The portable intro test checks every 30 fps preview frame, timeouts, mute, all four QR themes and touch handling. Give it a filename to export raw frames. The video in the user guide includes the first dashboard view and uses the 48 kHz mono chime before the board's volume adjustment. The actual frame rate depends on the display.
+
 ## Regenerate assets
+
+The startup assets are compiled into the firmware. The build does not require a network request for the portrait, QR code or sound. To replace them, use the following commands from the project root. The packer requires FFmpeg, a 3.8-second input sound and a square WebP portrait with alpha. The QR generator uses NumPy and OpenCV.
+
+```sh
+curl -fsS https://thelastoutpostworkshop.github.io/portrait.webp -o /tmp/workshop.webp
+python tools/make_intro.py chime.wav /tmp/workshop.webp
+python tools/make_qr.py
+```
+
+`Chime.h` contains the complete mono sample array. `Portrait.h` contains the RGB565 portrait and its four-bit opacity map. `MakerQR.h` stores the 37 × 37 QR modules. The renderer uses four pixels per module and a four-module white border. Verify the rendered screen with `python tools/check_about.py /path/to/about.ppm` from the repository root.
 
 The firmware includes the generated assets. To rebuild them, install Pillow and put `DejaVuSans.ttf`, `DejaVuSans-Bold.ttf` and [Natural Earth 1:110m land](https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson) saved as `land.geojson` in one directory. Run both commands from the repository root.
 

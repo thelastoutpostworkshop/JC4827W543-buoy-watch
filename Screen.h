@@ -15,8 +15,9 @@ constexpr int gearLeft=432, settingsLeft=158, settingsRight=464, settingRowHeigh
 inline int settingRow(int y) { return y>=seaBottom?4:(y-40)*4/(seaBottom-40); }
 enum class Page { Home, Menu, Map, Top, Saved, Cams, Settings, Station, Scene, Trend, Photo,
   Search,Nearby,Location,Compare,Compass,StormWatch,Cyclones,StormDetail,Alerts,Events,Records,
-  MoreSettings,Device,Network,ColorTest,TouchTest };
-enum class SettingsTab { General, Display, Time };
+  MoreSettings,Device,Network,ColorTest,TouchTest,About,Intro };
+enum class SettingsTab { General, Display, Time, Sound };
+constexpr uint32_t introDuration=3800;
 
 struct View {
   Feed feed{};
@@ -34,6 +35,19 @@ struct View {
   buoy::Map map;
   StationTools tools{};
   Page alertOrigin=Page::Menu,settingsOrigin=Page::Home;
+  Page introOrigin=Page::Home,aboutOrigin=Page::Menu;
+  uint32_t introStart=0;
+  bool speakerReady=true,playing=false;
+  void startIntro(uint32_t now) {
+    introOrigin=page;
+    introStart=now;
+    page=Page::Intro;
+  }
+  bool finishIntro(uint32_t now) {
+    if(page!=Page::Intro || now-introStart<introDuration) return false;
+    page=introOrigin;
+    return true;
+  }
   buoy::Area area{};
   const buoy::Logbook *log=nullptr;
   uint32_t animMs=0,heap=0,psram=0,touchErrors=0;

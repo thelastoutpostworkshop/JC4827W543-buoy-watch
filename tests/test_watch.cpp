@@ -266,7 +266,7 @@ void preferences() {
   v4[130]=1; v4[131]=8; v4[132]=1;
   Options o;
   o.region=3; o.levels[0]=2; o.homeSet=1;
-  assert(o.restore(v4,sizeof(v4)) && o.valid() && o.version==5);
+  assert(o.restore(v4,sizeof(v4)) && o.valid() && o.version==6);
   assert(o.units && o.brightness==4 && o.refreshMinutes()==30 && !o.automatic);
   assert(o.slot("A1")==0 && o.slot("B2")==1 && o.windMode==2);
   assert(o.startMetric==Warm && o.reducedMotion && o.useUTC && o.zone==8 && o.hour12);
@@ -287,8 +287,17 @@ void preferences() {
     return loaded.restore(bytes,sizeof(bytes));
   };
   assert(load(o) && loaded.homeLon==180 && loaded.theme==3 && loaded.levels[3]==43);
+  uint8_t v5[164];
+  memcpy(v5,&o,sizeof(v5));v5[0]=5;
+  loaded.volume=0;loaded.intro=0;
+  assert(loaded.restore(v5,sizeof(v5)) && !strcmp(loaded.pinned,"A1") && loaded.theme==3 &&
+         loaded.homeLon==180 && loaded.volume==3 && loaded.intro==1);
+  o.volume=0;o.intro=0;
+  assert(load(o) && !loaded.volume && !loaded.intro);
   Options bad=o;
-  bad.pinned[0]='!';
+  bad.volume=11;assert(!load(bad));
+  bad=o;bad.intro=2;assert(!load(bad));
+  bad=o;bad.pinned[0]='!';
   assert(!load(bad));
   bad=o; memset(bad.pinned,'Z',sizeof(bad.pinned));
   assert(!load(bad));
@@ -312,5 +321,5 @@ int main() {
   alerts();
   favorites();
   preferences();
-  puts("Regions, rankings, storm signals, alerts, records, favorites, pins and v4 migration passed");
+  puts("Regions, rankings, signals, alerts, records, pins, v4/v5 migration and audio settings passed");
 }

@@ -6,7 +6,7 @@ struct Touch {
   using View = screen::View;
   using Page = screen::Page;
   using SettingsTab = screen::SettingsTab;
-  enum Result { None, Repaint, Setup, Cancel, Save, Load };
+  enum Result { None, Repaint, Setup, Cancel, Save, Load, TestSound, Replay, Silence };
   bool down=false, consumed=false, setupContact=false;
   uint32_t started=0;
   int x0=0,y0=0,x=0,y=0;
@@ -39,6 +39,7 @@ struct Touch {
   }
   static void back(View &v) {
     switch(v.page) {
+      case Page::About:v.page=v.aboutOrigin;break;
       case Page::Settings: v.page=v.settingsOrigin;break;
       case Page::Station: v.page=v.origin;break;
       case Page::Trend: case Page::Scene: case Page::Photo: v.slideShow=false; v.page=v.parent; break;
@@ -77,11 +78,32 @@ struct Touch {
     setting=value;
     return Save;
   }
-  Result updateSetting(View &v) const {
+  static Result about(View &v) {
+    v.aboutOrigin=v.page;
+    v.page=Page::About;
+    return Repaint;
+  }
+  Result updateSetting(View &v,uint32_t now) const {
     const int row=screen::settingRow(y);
     if (row==4) {
-      v.settingsTab=static_cast<SettingsTab>(x/(screen::width/3));
+      v.settingsTab=static_cast<SettingsTab>(x/(screen::width/4));
       return Repaint;
+    }
+    if(v.settingsTab==SettingsTab::Sound) {
+      auto &o=v.options;
+      if(row==0) {
+        if(x<screen::settingsLeft) return Repaint;
+        if(x<230) return o.volume?choose(o.volume,o.volume-1):Repaint;
+        if(x>=392) return o.volume<10?choose(o.volume,o.volume+1):Repaint;
+        return choose(o.volume,(x-230)*10/162+1);
+      }
+      if(row==1) return x<158?Repaint:choose(o.intro,x<311);
+      if(row==2) {
+        if(x<240) return !v.speakerReady || !o.volume?Repaint:v.playing?Silence:TestSound;
+        v.startIntro(now);
+        return Replay;
+      }
+      return about(v);
     }
     const bool general=v.settingsTab==SettingsTab::General;
     if (general && row==3)
@@ -159,6 +181,11 @@ struct Touch {
       if (px>=480 || py>=272) {down=false; consumed=true; return None;}
       if (!down) {
         x=x0=px; y=y0=py; started=now; down=true;
+        if(v.page==Page::Intro) {
+          consumed=true;
+          v.page=v.introOrigin;
+          return Silence;
+        }
         setupContact=inSetup;
         if (inSetup) {
           if (x>=screen::cancelLeft && y>=screen::cancelTop) {
@@ -260,7 +287,11 @@ private:
         if(v.page==Page::Trend || v.page==Page::Photo) return Load;
         if(v.page==Page::Map) v.map=buoy::Map{};
         if(v.page==Page::Top) {v.metric=(v.metric+1)%buoy::Count;v.offset=0;}
-        if(v.page==Page::Menu) {v.page=Page::Home;v.menuMore=false;}
+        if(v.page==Page::Menu) {
+          if(!v.menuMore) return about(v);
+          v.page=Page::Home;v.menuMore=false;
+        }
+        if(v.page==Page::About) {v.startIntro(now);return Replay;}
       }
       else if(v.page==Page::Map) v.mapMetric=(v.mapMetric+1)%4;
       return Repaint;
@@ -313,7 +344,7 @@ private:
         }
         break;
       }
-      case Page::Settings: return updateSetting(v);
+      case Page::Settings: return updateSetting(v,now);
       case Page::MoreSettings: return moreSettings(v);
       case Page::Alerts: {
         int m=screen::settingRow(y);

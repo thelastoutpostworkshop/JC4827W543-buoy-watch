@@ -1,4 +1,5 @@
 #include "Watch.h"
+#include "Speaker.h"
 #include "Screen.h"
 #include "WifiSetup.h"
 #include "Touch.h"
@@ -38,7 +39,7 @@ uint32_t longestLoop, lastLoop, longestRender;
 buoy::Logbook logbook;
 uint32_t activity,logChanged,photoStarted;
 bool saveLog;
-char build[28]="0.3-dev ";
+char build[28]="0.4-dev ";
 
 void updateLight() {
   static int last=-1;
@@ -71,7 +72,7 @@ void applySettings(bool save) {
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v5",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v6",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
@@ -137,6 +138,8 @@ void samplePanel(void *) {
 
 void handleSample(const Sample &sample) {
   const auto prior=ui.page;
+  const bool testing=prior==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Sound;
+  const uint8_t oldVolume=ui.options.volume;
   const bool first=!touch.down && (sample.report[0]&15)==1;
   if(sample.report[0]&15) activity=sample.at;
   auto result=touch.update(sample.report,sample.at,ui,net::inSetup());
@@ -145,6 +148,10 @@ void handleSample(const Sample &sample) {
     manualInput=true;
   }
   if (result == Touch::None) return;
+  if(result==Touch::Replay || result==Touch::TestSound) speaker::play(ui.options.volume);
+  else if(result==Touch::Silence || (testing && (ui.page!=prior ||
+          ui.settingsTab!=screen::SettingsTab::Sound || oldVolume!=ui.options.volume)))
+    speaker::stop();
   if (result == Touch::Setup) net::requestSetup();
   if (result == Touch::Cancel) {
     net::cancelSetup();
@@ -168,6 +175,17 @@ void render() {
   static int lastMetric=-1,direction=0;
   static uint32_t slideStarted;
   if(ui.asleep) return;
+  if(ui.page==screen::Page::Intro) {
+    if(!dirty && (ui.options.reducedMotion || millis()-lastFrame<42)) return;
+    lastFrame=ui.animMs=millis();
+    lastMetric=-1;
+    direction=0;
+    screen::draw(ui);
+    lcd.draw16bitRGBBitmap(0,0,frame,screen::width,screen::height);
+    longestRender=max(longestRender,uint32_t(millis()-lastFrame));
+    dirty=false;
+    return;
+  }
   const bool home=ui.page==screen::Page::Home;
   if(!net::inSetup() && !touch.down && !ui.options.reducedMotion &&
       ((ui.page==screen::Page::Map && millis()-lastFrame>=650) ||
@@ -241,7 +259,7 @@ void begin() {
     if (saved.begin("buoywatch",false)) {
       uint8_t record[sizeof(Options)];
       // Retain existing settings and favorites when upgrading older records.
-      for (const char *key: {"settings-v5","settings-v4","settings-v3","settings-v2","settings-v1"}) {
+      for (const char *key: {"settings-v6","settings-v5","settings-v4","settings-v3","settings-v2","settings-v1"}) {
         if (!saved.isKey(key)) continue;
         const size_t length=saved.getBytes(key,record,sizeof(record));
         if (ui.options.restore(record,length)) break;
@@ -269,8 +287,14 @@ void begin() {
   }
   Serial.printf("[LCD] NV3041A initialized, GT911 %s\n",touchReady?"ready":"unavailable");
   ui.touchReady=touchReady;
+  speaker::begin();
+  ui.speakerReady=speaker::available();
   net::begin();
   changed=activity=millis();
+  if(ui.options.intro) {
+    ui.startIntro(changed);
+    speaker::play(ui.options.volume);
+  }
   ready = true;
 }
 
@@ -282,6 +306,15 @@ void tick() {
   manualInput=false;
   Sample s;
   while (touchReady && xQueueReceive(samples,&s,0)==pdTRUE) handleSample(s);
+  if(ui.finishIntro(millis())) {
+    changed=activity=millis();
+    dirty=true;
+  }
+  bool playing=speaker::playing();
+  if(playing!=ui.playing) {
+    ui.playing=playing;
+    if(ui.page==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Sound) dirty=true;
+  }
   net::tick();
   const char *hint = net::setupHint();
   bool online = WiFi.status() == WL_CONNECTED;

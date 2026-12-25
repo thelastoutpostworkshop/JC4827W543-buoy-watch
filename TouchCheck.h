@@ -78,6 +78,7 @@ struct TouchCheck {
     lists();
     settings();
     invalid();
+    sound();
     extensions();
     v.stations=nullptr;
     if (fixture) {
@@ -231,7 +232,7 @@ private:
     constexpr uint32_t winter=1798201800U; // 2026-12-25 12:30 UTC
     constexpr uint32_t summer=1782923400U; // 2026-07-01 16:30 UTC
     char out[24]{};
-    expect(tap(400,246)==Touch::Repaint && v.settingsTab==Tab::Time);
+    expect(tap(300,246)==Touch::Repaint && v.settingsTab==Tab::Time);
     expect(o.useUTC==0 && o.zone==0 && o.hour12==0);
     screen::clockLabel(out,winter,o);
     expect(!strcmp(out,"07:30 EST"));
@@ -278,7 +279,7 @@ private:
     expect(tap(200,150)==Touch::Save && o.refreshMinutes()==5);
     expect(send(0x81,380,195)==Touch::None);
     expect(send(0x80)==Touch::Setup && v.page==Page::Settings);
-    expect(tap(240,246)==Touch::Repaint && v.settingsTab==Tab::Display);
+    expect(tap(180,246)==Touch::Repaint && v.settingsTab==Tab::Display);
     expect(tap(430,62)==Touch::Save && o.brightness==4);
     expect(tap(200,62)==Touch::Save && o.brightness==3);
     expect(tap(430,106)==Touch::Save && o.automatic && o.rotateSeconds()==60);
@@ -291,13 +292,47 @@ private:
     timeSettings();
     expect(tap(80,246)==Touch::Repaint && v.settingsTab==Tab::General);
     back(Page::Menu);
-    expect(tap(430,20)==Touch::Repaint && v.page==Page::Home);
+    expect(tap(430,20)==Touch::Repaint && v.page==Page::About);
+    screen::draw(v);
+    back(Page::Menu);
+    back(Page::Home);
     oneAction(455,20,Touch::Repaint);
     expect(v.page==Page::Settings && v.settingsTab==Tab::General && o.automatic);
-    expect(tap(240,246)==Touch::Repaint && v.settingsTab==Tab::Display);
+    expect(tap(180,246)==Touch::Repaint && v.settingsTab==Tab::Display);
     expect(tap(430,150)==Touch::Save && o.startMetric==buoy::Wind);
     back(Page::Home);
     expect(v.metric==buoy::Waves && o.startMetric==buoy::Wind);
+  }
+  void sound() {
+    v.options=Options{};
+    v.playing=false;v.speakerReady=true;
+    expect(tap(455,20)==Touch::Repaint && v.page==Page::Settings);
+    expect(tap(420,245)==Touch::Repaint && v.settingsTab==Tab::Sound);
+    expect(v.options.volume==3 && v.options.intro==1);
+    expect(tap(430,62)==Touch::Save && v.options.volume==4);
+    expect(tap(140,150)==Touch::TestSound);
+    v.playing=true;
+    expect(tap(140,150)==Touch::Silence);
+    v.playing=false;
+    for(int i=0;i<4;++i) tap(180,62);
+    expect(tap(180,62)==Touch::Repaint && !v.options.volume);
+    expect(tap(140,150)==Touch::Repaint);
+    expect(tap(388,62)==Touch::Save && v.options.volume==10);
+    expect(tap(430,62)==Touch::Repaint && v.options.volume==10);
+    expect(tap(380,106)==Touch::Save && !v.options.intro);
+    expect(tap(330,150)==Touch::Replay && v.page==Page::Intro);
+    v.animMs=v.introStart+1200;screen::draw(v);
+    expect(send(0x81,40,20)==Touch::Silence && v.page==Page::Settings);
+    expect(send(0x80)==Touch::None && v.page==Page::Settings);
+    expect(tap(230,194)==Touch::Repaint && v.page==Page::About);
+    expect(tap(425,20)==Touch::Replay && v.page==Page::Intro);
+    expect(!v.finishIntro(v.introStart+screen::introDuration-1));
+    expect(v.finishIntro(v.introStart+screen::introDuration) && v.page==Page::About);
+    back(Page::Settings);
+    expect(tap(190,106)==Touch::Save && v.options.intro==1);
+    back(Page::Home);
+    v.startIntro(0xffffff00U);
+    expect(v.finishIntro(0xffffff00U+screen::introDuration) && v.page==Page::Home);
   }
   void extensions() {
     v.options=Options{};

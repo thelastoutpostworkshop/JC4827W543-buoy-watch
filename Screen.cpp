@@ -1,5 +1,7 @@
 #include "Screen.h"
 #include "Ocean.h"
+#include "MakerQR.h"
+#include "Portrait.h"
 #include <stdio.h>
 #include <time.h>
 #include <algorithm>
@@ -253,7 +255,11 @@ void home(const View &v) {
   buttons(nav,6,m,accent[m]);
 }
 void menu(const View &v) {
-  header(v.menuMore?"More tools":"Explore","Home");
+  header(v.menuMore?"More tools":"Explore",v.menuMore?"Home":"About");
+  if(!v.menuMore) {
+    rect(0,0,96,40,blue);
+    center(46,26,small,"< Home",mint);
+  }
   const char *tools[]={"Search","Nearby","Storm Watch","Hurricanes","Alerts","Records"};
   const char *info[]={"Station ID or name","Distance from home","Changing conditions","NHC reports","Limits and history","Personal extremes"};
   const char *names[]={"World map","Top 10","Favorites","Buoy cameras","Settings","More tools"};
@@ -411,14 +417,63 @@ void timeSettings(const View &v) {
     center(x+109,208,small,date,muted);
   }
 }
+void about() {
+  header("About BuoyWatch","Replay");
+  for(int y=0;y<portrait::size;++y) for(int x=0;x<portrait::size;++x) {
+    int dx=std::max(0,abs(2*x-95)-73),dy=std::max(0,abs(2*y-95)-73);
+    if(dx*dx+dy*dy<=22*22) {
+      int i=y*portrait::size+x;
+      int opacity=(portrait::opacity[i/2]>>(4*(i%2)))&15;
+      pixel(14+x,53+y,blend(blend(blue,mint,4),portrait::pixels[i],opacity));
+    }
+  }
+  text(123,77,body,"The Last",ink);
+  text(123,104,title,"Outpost",mint);
+  text(123,130,title,"Workshop",ink);
+  const char *bio[]={"I started programming electronics",
+    "to bring my Star Wars props to life.",
+    "Now I share the tools and tutorials",
+    "I create while building Arduino",
+    "and ESP32 projects."};
+  for(int i=0;i<5;++i) text(14,173+21*i,small,bio[i],ink);
+  // Four entire quiet modules on each edge, independent of the UI theme.
+  constexpr int scale=4,side=(makerQR::size+8)*scale;
+  static_assert(side==180,"Check QR layout after regeneration");
+  rect(286,53,side,side,0xffff);
+  for(int y=0;y<makerQR::size;++y) for(int x=0;x<makerQR::size;++x)
+    if(makerQR::dark(x,y)) rect(286+scale*(x+4),53+scale*(y+4),scale,scale,0);
+  center(376,257,body,"Maker Tools",mint);
+}
+void soundSettings(const View &v) {
+  const auto &o=v.options;
+  char label[24];
+  if(o.volume) snprintf(label,sizeof label,"Volume  %u%%",o.volume*10u);
+  else strcpy(label,"Muted");
+  text(16,68,body,label,ink);
+  settingButton(160,62,64,"-");
+  settingButton(398,62,64,"+");
+  for(int i=0;i<10;++i) {
+    int h=9+i*2;
+    rect(232+i*16,75-h,12,h,i<o.volume?mint:blue);
+  }
+  rect(16,84,448,1,blue);
+  text(16,112,body,"On startup",ink);
+  choices(106,o.intro?0:1,"Play intro","Skip");
+  rect(16,128,448,1,blue);
+  if(!v.speakerReady || !o.volume) center(124,156,small,v.speakerReady?"Speaker muted":"Audio unavailable",muted);
+  else settingButton(16,150,216,v.playing?"Stop sound":"Test sound",v.playing);
+  settingButton(248,150,216,"Replay intro");
+  settingButton(16,194,448,"About BuoyWatch   >");
+}
 void settings(const View &v) {
   const auto &o=v.options;
   header("Settings",v.savingError?"":"More >");
   if (v.savingError) center(426,26,small,"Save failed",gold);
   const char *general[]={"Units","Wind speed","Refresh","Wi-Fi setup"};
   const char *display[]={"Brightness","Auto rotate","Start on","Motion"};
-  const char *tabs[]={"General","Display","Time"};
-  buttons(tabs,3,static_cast<int>(v.settingsTab));
+  const char *tabs[]={"General","Display","Time","Sound"};
+  buttons(tabs,4,static_cast<int>(v.settingsTab));
+  if(v.settingsTab==SettingsTab::Sound) {soundSettings(v);return;}
   if (v.settingsTab==SettingsTab::Time) {
     timeSettings(v);
     return;
@@ -529,6 +584,7 @@ void line(int x,int y,int u,int v,Color c) {
   }
 }
 #include "StationToolsUI.h"
+#include "IntroUI.h"
 #include "WatchUI.h"
 void chart(const View &v) {
   const char *labels[]={"Waves","Wind","Water","Pressure"};
@@ -616,11 +672,13 @@ void setupPage(const char *ap, const char *password, const char *hint) {
 
 
 void draw(const View &v) {
+  if(v.page==Page::Intro) {intro(v);return;}
   palette(v.options.theme);
   rect(0,0,width,height,navy);
   switch(v.page) {
     case Page::Home: home(v);break;
     case Page::Menu: menu(v);break;
+    case Page::About: about();break;
     case Page::Map: mapScreen(v);break;
     case Page::Saved: case Page::Cams: case Page::Top: list(v);break;
     case Page::Station: station(v);break;

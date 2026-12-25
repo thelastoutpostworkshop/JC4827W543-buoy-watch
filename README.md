@@ -2,11 +2,34 @@
 
 BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
 
-[Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
+[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
 
 ![BuoyWatch dashboard with the Settings gear at the top right and 6.4 m waves at station 44150](docs/waves.png)
 
 In this example, station **44150** at La Have Bank reported **6.4 m** waves at **08:00 EST** (13:00 UTC). Switch to Imperial in [Settings](#settings) and the same reading appears as **21.0 ft**. To see whether waves are building or easing, tap **Waves**, then the large number, then **24 hours**.
+
+## Startup and sound
+
+![The BuoyWatch sunrise intro with a flashing buoy and expanding rings](docs/intro.png)
+
+[Watch the intro with sound](docs/intro.mp4)
+
+A short chime accompanies the sunrise while BuoyWatch connects to Wi-Fi. Tap anywhere to skip both the animation and sound. The same tap won’t hit a control on the next screen.
+
+Open the **gear → Sound** to change these settings.
+
+![Sound settings with volume at 30 percent, Play intro selected and preview controls](docs/sound.png)
+
+- **Volume** starts at **30%**. Use **−** or **+** for 10% steps, or tap a bar to jump to a level. Turn it down to **0%** to mute the speaker and keep the animation.
+- **On startup** lets you play the intro or skip it entirely. The board remembers both settings after a restart.
+- **Test sound** plays the chime at the selected level. Tap **Stop sound** to end it early.
+- **Replay intro** plays the sequence on demand, even when startup is set to Skip. It returns to the same page. With **Display → Motion → Reduced**, the intro shows a still image.
+
+## About BuoyWatch
+
+![The Last Outpost Workshop creator and the QR code for Maker Tools](docs/about.png)
+
+Open **Explore → About** or **Settings → Sound → About BuoyWatch** to read [how The Last Outpost Workshop began](https://thelastoutpostworkshop.github.io/about/). Scan the QR code to open [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) on your phone. The picture and QR code are stored on the display and work offline. **Replay** plays the intro again.
 
 ## Wi-Fi setup
 
@@ -33,7 +56,7 @@ By default, the large number is the leading reading for the selected category. T
 | Tap the menu icon at the top left | Open **Explore** for the world map, Top 10, Favorites, buoy cameras and settings. |
 | Tap the gear at the far right | Open [Settings](#settings) directly. |
 
-Tap **Back** to leave a view. From **Explore**, tap **More tools** to find a buoy, check for storms or view your records. **Home** in the top right always returns from either menu to the dashboard.
+Tap **Back** to leave a view. From **Explore**, tap **More tools** to find a buoy, check for storms or view your records. **Home** returns from either menu to the dashboard. In Explore, tap **About** at the top right for the Workshop story and QR code.
 
 | Explore | More tools |
 | --- | --- |
@@ -199,7 +222,7 @@ Alerts appear on the display only. Missing readings can delay a change. Cached r
 
 ## Settings
 
-Tap the **gear** at the far right of the dashboard or open **Explore → Settings**. Choose **General**, **Display** or **Time** at the bottom. Tap **More** in the upper right for Watch, Screen and System. Changes save automatically. Your favorites and existing settings carry over when you upgrade.
+Tap the **gear** at the far right of the dashboard or open **Explore → Settings**. Choose **General**, **Display**, **Time** or [**Sound**](#startup-and-sound) at the bottom. Tap **More** in the upper right for Watch, Screen and System. Changes save automatically. Your favorites and existing settings carry over when you upgrade.
 
 | General | Display |
 | --- | --- |
