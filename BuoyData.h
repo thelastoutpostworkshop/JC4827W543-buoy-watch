@@ -13,6 +13,11 @@ struct Reading {
   char id[12], name[56];
   float lat, lon, wave, period, wind, pressure, water, rise;
   uint32_t timestamp, waveTimestamp;
+  float direction, gust; // wind source in degrees true, peak gust in m/s
+  // Current minus previous, in NOAA units. The fourth entry covers both
+  // temperature rankings. A missing comparison has NAN and zero minutes.
+  float delta[4];             // wave, sustained wind, pressure, water
+  uint16_t deltaMinutes[4];
 };
 struct Snapshot {
   Reading best[Count];
@@ -163,9 +168,9 @@ struct Directory {
     }
     return nullptr;
   }
-private:
-  friend struct History;
+  // Call after filling rows, including when reconstructing a cached subset.
   void indexRows() {
+    for (auto &list : top) for (int &index : list) index = -1;
     // Shell sort uses a single temporary Reading and no recursion. Build the
     // ranking lists only after sorting so their indices always refer to rows.
     int gap = 1;
@@ -256,7 +261,9 @@ struct History {
     for (int column = 0; column <= 10; ++column) {
       if (!detail::token(s, v, sizeof(v))) return false;
       switch (column) {
+        case 0: r.direction = detail::number(v, 0, 360); break;
         case 1: r.wind = detail::number(v, 0, 120); break;
+        case 2: r.gust = detail::number(v, 0, 150); break;
         case 3: r.wave = detail::number(v, 0, 40); break;
         case 4: r.period = detail::number(v, 0.1f, 60); break;
         case 7: r.pressure = detail::number(v, 800, 1100); break;
@@ -266,14 +273,20 @@ struct History {
     Entry *e = locate(r.id, now);
     if (!e || e->last.timestamp > r.timestamp) return false;
     r.rise = NAN;
+    // Keep independent baselines. An MM for one sensor must not displace
+    // that sensor's last valid measurement or reset another sensor's trend.
+    for (int m = 0; m < 4; ++m) {
+      r.delta[m] = NAN;
+      float value = metricValue(r, m);
+      if (isnan(value)) continue;
+      auto &samples = e->samples[m];
+      // Six distinct five-minute bins cover at least a 20-minute interval.
+      if (samples[0].time / 300 != r.timestamp / 300)
+        memmove(samples + 1, samples, sizeof(samples) - sizeof(Sample));
+      samples[0] = Sample{r.timestamp, value};
+    }
     if (!isnan(r.wave)) {
       r.waveTimestamp = r.timestamp;
-      // Six 5-minute buckets cover the latest observation and a baseline
-      // at least 20 minutes earlier, even with repeated polls of one file.
-      if (e->samples[0].time / 300 != r.timestamp / 300) {
-        memmove(e->samples + 1, e->samples, sizeof(e->samples) - sizeof(Sample));
-      }
-      e->samples[0] = Sample{r.timestamp, r.wave};
     } else if (detail::fresh(now, e->last.waveTimestamp)) {
       r.wave = e->last.wave;
       r.period = e->last.period;
@@ -292,16 +305,22 @@ struct History {
       ++out.reporting;
       if (detail::fresh(now, r.waveTimestamp)) {
         ++out.waveCount;
-        for (const Sample &p : e.samples) {
-          if (detail::fresh(now, p.time) && r.waveTimestamp >= p.time + 1200U) {
-            // Normalize to meters/hour when reporting intervals differ.
-            r.rise = (r.wave - p.height) * 3600.0f / (r.waveTimestamp - p.time);
-            break;
-          }
-        }
       } else {
         r.waveTimestamp = 0;
         r.wave = r.period = NAN;
+      }
+      for (int m = 0; m < 4; ++m) {
+        const float value = metricValue(r, m);
+        if (isnan(value)) continue;
+        const uint32_t time = metricTime(r, m);
+        for (const Sample &p : e.samples[m]) {
+          if (detail::fresh(now, p.time) && time >= p.time + 1200U) {
+            r.delta[m] = value - p.value;
+            r.deltaMinutes[m] = (time - p.time) / 60U;
+            if (m == Waves) r.rise = r.delta[m] * 60.f / r.deltaMinutes[m];
+            break;
+          }
+        }
       }
       if (directory) {
         directory->rows[directory->count++] = r;
@@ -319,8 +338,8 @@ struct History {
     }
   }
 private:
-  struct Sample { uint32_t time; float height; };
-  struct Entry { Reading last; Sample samples[6]; };
+  struct Sample { uint32_t time; float value; };
+  struct Entry { Reading last; Sample samples[4][6]; };
   Entry entries[detail::capacity];
   Entry *locate(const char *id, uint32_t now) {
     unsigned pos = detail::hashId(id);

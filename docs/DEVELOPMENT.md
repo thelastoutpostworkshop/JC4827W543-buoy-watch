@@ -15,7 +15,7 @@ After uploading, follow the [Wi-Fi setup instructions](../README.md#wi-fi-setup)
 
 ## Network requirements
 
-Allow NTP for clock synchronization and HTTPS to `www.ndbc.noaa.gov` for data. The setup form uses HTTP on the password-protected temporary network. The board stores working credentials locally and never prints them to serial. It checks saved BuoyWatch credentials first, then optional `WIFI_SSID` and `WIFI_PASSWORD` definitions in an untracked `arduino_secrets.h` beside the sketch, then the ESP32’s saved station settings.
+Allow NTP for clock synchronization and HTTPS to `www.ndbc.noaa.gov` for buoy data and `www.nhc.noaa.gov` for active tropical systems. The setup form uses HTTP on the password-protected temporary network. The board stores working credentials locally and never prints them to serial. It checks saved BuoyWatch credentials first, then optional `WIFI_SSID` and `WIFI_PASSWORD` definitions in an untracked `arduino_secrets.h` beside the sketch, then the ESP32’s saved station settings.
 
 ## Simulate touch on the ESP32
 
@@ -25,7 +25,7 @@ Build and upload the separate **buoy-watch-dev** profile to expose the Arduino M
 2. Discover the tests on the uploaded board at 115200 baud. Use the firmware and build IDs it announces.
 3. Run **touch** with no parameters and allow 60 seconds for discovery and testing. Disable the setting again after testing if desired.
 
-The test injects GT911 reports into the physical panel's input handler. It exercises the six tabs, swipes, map navigation, station lists, favorites, history, cameras, settings and Wi-Fi gestures. It uses a separate framebuffer and intercepts actions that would write settings, make requests or change Wi-Fi.
+The test injects GT911 reports into the physical panel's input handler. It exercises tabs, swipes, map layers, station lists, favorites and pins, search and comparison, home coordinates, compass, histories, camera slideshows, storm tools, settings, diagnostics, wake gestures and Wi-Fi setup. A synthetic advisory exercises the storm detail page when the fixture runs. The number of checks depends on the available data. It uses a separate framebuffer and intercepts actions that would write settings, make requests or change Wi-Fi.
 
 Results include checks, failures, GT911 detection and live wave availability. A test fixture fills gaps in current data. Test orientation and sensitivity on the physical panel.
 
@@ -33,14 +33,30 @@ For an online check, leave the board on the dashboard and run **touch** with `{"
 
 ## Run host checks
 
-Run the parser, ranking, map and history tests from the repository root with a C++11 compiler.
+Run the tests from the repository root with a C++11 compiler. The first group covers parsing, rankings, regions, records, alerts, settings migration, search, station comparison, offline storage, lunar phases, sea conditions and framebuffer bounds.
 
 ```sh
 g++ -std=c++11 -Wall -Wextra tests/test_buoy.cpp -o /tmp/buoy-tests
 /tmp/buoy-tests
 g++ -std=c++11 -Wall -Wextra tests/test_timeline.cpp -o /tmp/buoy-timeline
 /tmp/buoy-timeline
+for suite in watch tools feed
+do
+  g++ -std=c++11 -Wall -Wextra "tests/test_$suite.cpp" -o "/tmp/buoy-$suite"
+  "/tmp/buoy-$suite"
+done
+g++ -std=c++11 -Wall -Wextra tests/test_ocean.cpp Ocean.cpp -o /tmp/buoy-ocean
+/tmp/buoy-ocean
 ```
+
+For the additional NHC JSON tests, install the cJSON development headers and library on the host. The firmware uses the copy bundled with the ESP32 core.
+
+```sh
+g++ -std=c++11 -Wall -Wextra -DBUOY_TEST_CJSON tests/test_feed.cpp $(pkg-config --cflags --libs libcjson) -o /tmp/buoy-nhc
+/tmp/buoy-nhc
+```
+
+The optional arguments to `/tmp/buoy-nhc` are two saved NHC responses in order, one with active storms and one with an empty list. The built-in cases also cover an invalid or incomplete response and retention of the previous list. For a sanitizer run on Linux, add `-O1 -g -fsanitize=address,undefined,float-cast-overflow -no-pie` to the compile commands.
 
 To check real data and produce sample screens, download the two public files into a temporary directory and pass the matching Unix timestamp.
 
@@ -54,7 +70,7 @@ now=$(date +%s)
 /tmp/buoy-preview stations.xml latest.txt "$now"
 ```
 
-The preview writes 480 × 272 PPM files. To include a chart, use the station ID from the row beginning with `0` in the test output. Replace `44097` below with that ID.
+The preview runs the touch sequence on a fixture and the supplied reports, then runs 2,500 additional deterministic taps and redraws. It writes 480 × 272 PPM files. Files prefixed with `demo-` show synthetic storm and trend data. Nearby uses sample coordinates and device statistics are placeholders on the host. To include a chart, use the station ID from the row beginning with `0` in the test output. Replace `44097` below with that ID.
 
 ```sh
 id=44097
@@ -62,6 +78,16 @@ curl -fsS "https://www.ndbc.noaa.gov/data/realtime2/$id.txt" -o history.txt
 curl -fsS https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php -o cameras.kml
 /tmp/buoy-preview stations.xml latest.txt "$now" history.txt cameras.kml
 ```
+
+## Data and storage
+
+- `Feed.cpp` downloads public files over HTTPS on a worker task. The main task uses a copied directory, and a dedicated touch task keeps sampling while the display is drawing. Timeline and camera requests use the same worker queue.
+- `Options.h` restores settings versions 1 through 5. New settings use the `settings-v5` key in the `buoywatch` namespace. Home coordinates are local to the device.
+- `obs-v1` stores a compact 17-row snapshot. Cache writes are spaced by at least three hours and skipped when NVS space is low. The worker keeps a more recent copy in RAM. Cached rows do not seed the live history.
+- `log-v1` stores three worldwide extremes, four regional alert states and the last 16 crossings. The main task writes changed records after a short delay. Test views do not write these keys.
+- `WatchData.h` defines the hourly signal thresholds and ranking. `Stations.h` contains geographic windows. Neither the regional windows nor the observation heuristics are official hazard classifications.
+
+For a hardware check, wait for live data, then restart and look for `[Cache] restored` before downloads finish. Confirm the dashboard moves from saved readings to live data. In **Settings → More → System** check the actual Wi-Fi signal, tap all five targets and cycle the LCD colors. To test backlight behavior set a 30-second sleep delay, leave AUTO enabled, let the screen turn off and tap a tab once. The tap should wake the screen without selecting the tab. Restore your normal sleep setting afterwards.
 
 ## Regenerate assets
 

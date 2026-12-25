@@ -197,6 +197,96 @@ int main(int argc,char **argv) {
   }
   v.metric=0;
   strcpy(v.id,v.feed.data.best[0].id);
+  v.feed.fetched=v.utc;
+  v.reindex();
+  render(Page::Menu,"explore.ppm");
+  v.menuMore=true;
+  render(Page::Menu,"tools.ppm");
+  v.menuMore=false;
+  render(Page::Search,"search.ppm");
+  if(v.selected()) {
+    v.options.homeLat=43.65f;v.options.homeLon=-79.38f;v.options.homeSet=1;
+    v.tools.editHome(v.options);
+    render(Page::Location,"location.ppm");
+    render(Page::Nearby,"nearby.ppm");
+    render(Page::Compass,"compass.ppm");
+    if(isfinite(v.selected()->direction) && v.selected()->wind>0) {
+      std::vector<uint16_t> original(pixels,pixels+480*272);
+      v.animMs+=120;
+      screen::draw(v);
+      assert(memcmp(original.data(),pixels,sizeof(pixels)));
+      v.options.reducedMotion=1;
+      screen::draw(v);
+      original.assign(pixels,pixels+480*272);
+      v.animMs+=120;
+      screen::draw(v);
+      assert(!memcmp(original.data(),pixels,sizeof(pixels)));
+      v.options.reducedMotion=0;
+    }
+    if(stations.top[0][1]>=0) {
+      strcpy(v.tools.second,stations.rows[stations.top[0][1]].id);
+      render(Page::Compare,"compare.ppm");
+    }
+    v.options.toggle(v.id);
+    strcpy(v.options.pinned,v.id);
+    render(Page::Home,"pin.ppm");
+    v.options.pinned[0]=0;
+    v.options.rotateSaved=1;
+    v.options.theme=2;
+    render(Page::Home,"amber.ppm");
+    v.options.theme=1;
+    render(Page::Home,"midnight.ppm");
+    v.options.theme=3;
+    render(Page::Home,"contrast.ppm");
+    v.options.theme=0;
+    v.options.region=1;
+    v.reindex();
+    render(Page::MoreSettings,"watch.ppm");
+    v.options.dimStart=22;v.options.sleep=2;
+    v.moreTab=1;
+    render(Page::MoreSettings,"night.ppm");
+    v.moreTab=2;
+    render(Page::MoreSettings,"system.ppm");
+    v.options=Options{};
+    v.reindex();
+    v.mapMetric=1;
+    v.id[0]=0;
+    render(Page::Map,"waves-layer.ppm");
+    strcpy(v.id,v.feed.data.best[0].id);
+    v.mapMetric=0;
+    v.feed.cached=true;
+    render(Page::Home,"cached.ppm");
+    v.feed.cached=false;
+    buoy::Logbook log;
+    v.log=&log;
+    v.options.levels[0]=4;v.options.levels[1]=12;
+    v.options.levels[2]=12;v.options.levels[3]=30;
+    log.observe(stations,v.area,v.options,v.utc);
+    render(Page::Alerts,"alerts.ppm");
+    render(Page::Events,"events.ppm");
+    render(Page::Records,"records.ppm");
+    render(Page::Network,"network.ppm");
+    render(Page::Device,"device.ppm");
+    render(Page::TouchTest,"touch.ppm");
+    render(Page::ColorTest,"colors.ppm");
+    // Replay a synthetic advisory and trends without saving them in the data feed.
+    stations.cyclones.count=1;stations.cyclones.fetched=v.utc;
+    stations.cyclones.rows[0]={"AL012026","Example","Hurricane Cat 2",26,-77,46,v.utc};
+    strcpy(v.stormId,"AL012026");
+    render(Page::Cyclones,"demo-storms.ppm");
+    render(Page::StormDetail,"demo-storm.ppm");
+    stations.cyclones={};
+    auto &r=stations.rows[stations.top[0][0]];
+    auto original=r;
+    for(int m=0;m<4;++m) {r.deltaMinutes[m]=45;r.delta[m]=m==2?-2:3;}
+    v.reindex();
+    render(Page::StormWatch,"demo-watch.ppm");
+    render(Page::Station,"demo-arrows.ppm");
+    r=original;
+    v.options=Options{};
+    v.log=nullptr;
+    v.reindex();
+  }
   render(Page::Station,"detail.ppm");
   render(Page::Scene,"scene.ppm");
   render(Page::Menu,"menu.ppm");

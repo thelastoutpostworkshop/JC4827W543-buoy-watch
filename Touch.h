@@ -39,20 +39,35 @@ struct Touch {
   }
   static void back(View &v) {
     switch(v.page) {
-      case Page::Settings: case Page::Station: v.page=v.origin; break;
-      case Page::Trend: case Page::Scene: case Page::Photo: v.page=v.parent; break;
-      case Page::Menu: v.page=Page::Home; break;
+      case Page::Settings: v.page=v.settingsOrigin;break;
+      case Page::Station: v.page=v.origin;break;
+      case Page::Trend: case Page::Scene: case Page::Photo: v.slideShow=false; v.page=v.parent; break;
+      case Page::Menu: if(v.menuMore) v.menuMore=false; else v.page=Page::Home; break;
+      case Page::Location:v.page=Page::Nearby;break;
+      case Page::Compass:case Page::Compare:v.page=Page::Station;break;
+      case Page::StormDetail:v.page=Page::Cyclones;break;
+      case Page::Events:v.page=Page::Alerts;break;
+      case Page::Alerts:v.page=v.alertOrigin;break;
+      case Page::MoreSettings:v.page=Page::Settings;break;
+      case Page::Device:case Page::Network:case Page::TouchTest:case Page::ColorTest:
+        v.page=Page::MoreSettings;break;
       default: v.page=Page::Menu; break;
     }
     if ((v.page==Page::Saved || v.page==Page::Top || v.page==Page::Cams) &&
         v.offset>=v.listSize()) v.offset=0;
+    if((v.page==Page::StormWatch && v.offset>=v.area.watchCount) ||
+       (v.page==Page::Cyclones && (!v.stations || v.offset>=v.stations->cyclones.count)))
+      v.offset=0;
   }
   static Result saveStation(View &v) {
-    if (v.options.toggle(v.id)) return Save;
+    if (v.options.toggle(v.id)) {
+      if(!v.options.count) v.options.rotateSaved=0;
+      return Save;
+    }
     return Repaint;
   }
   static Result openSettings(View &v) {
-    v.origin=v.page;
+    v.settingsOrigin=v.page;
     v.settingsTab=SettingsTab::General;
     v.page=Page::Settings;
     return Repaint;
@@ -95,6 +110,36 @@ struct Touch {
     else o.rotation+=step;
     return Save;
   }
+  Result moreSettings(View &v) const {
+    int row=screen::settingRow(y),step=x<311?-1:1;
+    if(row==4) {v.moreTab=x/160;return Repaint;}
+    auto &o=v.options;
+    if(v.moreTab==2) {
+      constexpr Page pages[]={Page::Device,Page::Network,Page::TouchTest,Page::ColorTest};
+      v.color=v.target=v.miss=0;
+      v.tx=v.ty=-1;
+      v.page=pages[row];
+      return Repaint;
+    }
+    if(v.moreTab==0 && row>0) {
+      if(row==1 && x>=158 && (x<311 || o.count)) {
+        o.pinned[0]=0;
+        o.rotateSaved=x>=311;return Save;
+      }
+      if(row==2 && o.pinned[0]) {o.pinned[0]=0;return Save;}
+      if(row==3) {v.page=Page::Alerts;v.alertOrigin=Page::MoreSettings;}
+      return Repaint;
+    }
+    if(x<158 || (x>=234 && x<388)) return Repaint;
+    if(!v.moreTab) {
+      o.region=(o.region+step+buoy::regionCount)%buoy::regionCount;
+      v.reindex();
+    } else if(!row) o.theme=(o.theme+step+4)%4;
+    else if(row==1) o.dimStart=(o.dimStart+step+25)%25;
+    else if(row==2) o.dimEnd=(o.dimEnd+step+24)%24;
+    else o.sleep=(o.sleep+step+6)%6;
+    return Save;
+  }
   Result update(const uint8_t *report,uint32_t now,View &v,bool inSetup) {
     if (!(report[0]&0x80)) return None;
     const int points=report[0]&15;
@@ -103,6 +148,11 @@ struct Touch {
     if (consumed) {
       if (!points) consumed=down=false;
       return None;
+    }
+    if (v.asleep && points) {
+      v.asleep=false;
+      down=consumed=true;
+      return Repaint;
     }
     if (points==1) {
       int px=report[2]+report[3]*256,py=report[4]+report[5]*256;
@@ -122,7 +172,10 @@ struct Touch {
         const bool immediate=y<40 ? x<100 || x>=370 :
           (v.page==Page::Home && y>=screen::seaBottom) || v.page==Page::Menu ||
           (v.page==Page::Settings && (v.settingsTab!=SettingsTab::General || screen::settingRow(y)!=3)) ||
-          (v.page==Page::Station && y>=218) ||
+          (v.page==Page::Station && y>=177) ||
+          ((v.page==Page::Search || v.page==Page::Compare) && y>=112) ||
+          v.page==Page::MoreSettings || v.page==Page::Alerts || v.page==Page::Location ||
+          v.page==Page::TouchTest || v.page==Page::ColorTest ||
           (v.page==Page::Map && y>=232) ||
           (v.page==Page::Trend && y>=222) ||
           ((v.page==Page::Cams || v.page==Page::Saved || v.page==Page::Top) && y>=230);
@@ -160,38 +213,67 @@ private:
     if (abs(dx)<16 && abs(dy)<16 && now-started>=1200 && y0<40 && x0>=100 && x0<370)
       return Setup;
     if (v.page==Page::Home) {
-      const auto &winner=v.feed.data.best[v.metric];
+      auto winner=v.current();
       if (swipe) select(v,v.metric+step);
       else if (y>=screen::seaBottom) select(v,x/80);
       else if (y<40) {
         if(x>=screen::gearLeft) return openSettings(v);
         if(x>=370) {v.options.automatic=!v.options.automatic;return Save;}
-        v.page=Page::Menu;
+        if(x>=159 && x<255 && v.activeAlerts()) {
+          v.alertOrigin=Page::Home;v.page=Page::Alerts;return Repaint;
+        }
+        v.menuMore=false;v.page=Page::Menu;
       } else if (!v.online && !v.feed.data.reporting && y>=65 && y<screen::seaTop &&
                  x>=80 && x<400) return Setup;
-      else if (winner.id[0]) {
-        if(y>=screen::seaTop) {point(v,winner.id);return openExtra(v,Page::Scene);}
-        if(x>=247) {point(v,winner.id);v.page=Page::Map;v.map=buoy::Map{};}
-        else station(v,winner.id);
+      else if (winner && winner->id[0]) {
+        if(y>=screen::seaTop) {point(v,winner->id);return openExtra(v,Page::Scene);}
+        if(x>=247) {point(v,winner->id);v.page=Page::Map;v.map=buoy::Map{};}
+        else station(v,winner->id);
       }
       return Repaint;
+    }
+    if(v.page>=Page::Search && v.page<=Page::Compass) {
+      if(y<40 && y0<40 && x<94) {back(v);return Repaint;}
+      int action=toolsTap(v,x,y,dx,dy);
+      if(action==2) station(v,v.id);
+      if(action==3) back(v);
+      return action==1 ? Save:Repaint;
     }
     if (y0<40 && y<40) {
       if(x<94) back(v);
       else if(x>=370) {
+        if(v.page==Page::Settings) {v.moreTab=0;v.page=Page::MoreSettings;}
+        if(v.page==Page::Alerts) {v.page=Page::Events;v.offset=0;}
+        if(v.page==Page::Saved && v.options.count) {
+          v.options.rotateSaved=!v.options.rotateSaved;
+          v.options.pinned[0]=0;
+          v.favorite=0;v.reindex();v.menuMore=false;
+          if(v.options.rotateSaved) v.options.automatic=1;
+          select(v,v.metric);return Save;
+        }
+        if(v.page==Page::Cams && v.listSize()) {
+          v.slideIndex=v.offset;v.slideShow=true;
+          point(v,v.listId(v.slideIndex));return openExtra(v,Page::Photo);
+        }
+        if(v.page==Page::Photo && v.slideShow) {v.slideShow=false;return Repaint;}
         if(v.page==Page::Station) return saveStation(v);
         if(v.page==Page::Trend || v.page==Page::Photo) return Load;
         if(v.page==Page::Map) v.map=buoy::Map{};
         if(v.page==Page::Top) {v.metric=(v.metric+1)%buoy::Count;v.offset=0;}
-        if(v.page==Page::Menu) v.page=Page::Home;
+        if(v.page==Page::Menu) {v.page=Page::Home;v.menuMore=false;}
       }
+      else if(v.page==Page::Map) v.mapMetric=(v.mapMetric+1)%4;
       return Repaint;
     }
     if (y<40) return None;
     switch(v.page) {
       case Page::Menu: {
-        constexpr Page pages[]={Page::Map,Page::Top,Page::Saved,Page::Cams,Page::Settings,Page::Home};
-        const Page target=pages[((y-40)*3/232)*2+x/240];
+        constexpr Page pages[]={Page::Map,Page::Top,Page::Saved,Page::Cams,Page::Settings,Page::Menu,
+          Page::Search,Page::Nearby,Page::StormWatch,Page::Cyclones,Page::Alerts,Page::Records};
+        const Page target=pages[(v.menuMore?6:0)+((y-40)*3/232)*2+x/240];
+        if(target==Page::Menu) {v.menuMore=true;return Repaint;}
+        if(target==Page::Search || target==Page::Nearby) v.tools=StationTools{};
+        if(target==Page::Alerts) v.alertOrigin=Page::Menu;
         if (target==Page::Settings) return openSettings(v);
         v.page=target;
         v.offset=0;
@@ -210,7 +292,7 @@ private:
           } else if(v.selected()) station(v,v.id);
         } else if(v.stations) {
           const auto *r=v.selected();
-          int hit=v.map.nearest(*v.stations,x,y,r ? int(r-v.stations->rows) : -1);
+          int hit=v.map.nearest(*v.stations,x,y,r ? int(r-v.stations->rows) : -1,v.options.region);
           if(hit>=0) point(v,v.stations->rows[hit].id);
           else v.id[0]=0;
         }
@@ -232,6 +314,48 @@ private:
         break;
       }
       case Page::Settings: return updateSetting(v);
+      case Page::MoreSettings: return moreSettings(v);
+      case Page::Alerts: {
+        int m=screen::settingRow(y);
+        if(m>=4 || x<158 || (x>=234 && x<388)) break;
+        int n=Options::maxLevel(m)+1;
+        auto &level=v.options.levels[m];
+        level=(level+n+(x<311?-1:1))%n;
+        return Save;
+      }
+      case Page::Records:
+        if(v.log && y>=67 && y<262) station(v,v.log->records[(y-67)/65].id);
+        break;
+      case Page::TouchTest: {
+        int a=x-screen::targetX[v.target],b=y-screen::targetY[v.target];
+        v.tx=x;v.ty=y;v.miss=int(sqrtf(a*a+b*b)+.5f);
+        if(v.miss<=22) v.target=(v.target+1)%5;
+        break;
+      }
+      case Page::ColorTest:v.color=(v.color+1)%6;break;
+      case Page::Events:case Page::StormWatch:case Page::Cyclones: {
+        int size=v.page==Page::Events?(v.log?v.log->count:0):v.page==Page::StormWatch?
+                 v.area.watchCount:(v.stations?v.stations->cyclones.count:0);
+        if(y>=230 || abs(dy)>40 || swipe) {
+          int delta=abs(dy)>40?(dy<0?1:-1):swipe?step:x<240?-1:1;
+          if(v.offset+4*delta>=0 && v.offset+4*delta<size) v.offset+=4*delta;
+        } else if(y>=70) {
+          int index=v.offset+(y-70)/40;
+          if(index>=size) break;
+          if(v.page==Page::Events) station(v,v.log->events[index].id);
+          else if(v.page==Page::StormWatch) station(v,v.stations->rows[v.area.watch[index]].id);
+          else {strcpy(v.stormId,v.stations->cyclones.rows[index].id);v.page=Page::StormDetail;}
+        }
+        break;
+      }
+      case Page::StormDetail: {
+        auto c=v.storm();
+        if(!c || y<146) break;
+        auto near=v.stormStations(*c);
+        int i=(y-146)/42;
+        if(i<near.count) station(v,v.stations->rows[near.rows[i].index].id);
+        break;
+      }
       case Page::Station:
         if (y>=218) {
           if (x<120 && v.selected()) return openExtra(v,Page::Scene);
@@ -241,6 +365,16 @@ private:
             v.map.lat=v.selected()->lat; v.map.changeZoom(3); v.page=Page::Map;
           }
           if (x>=360) return openExtra(v,Page::Photo);
+        } else if(y>=177) {
+          if(x<160) {
+            if(!strcmp(v.id,v.options.pinned)) v.options.pinned[0]=0;
+            else strcpy(v.options.pinned,v.id);
+            v.menuMore=false;
+            select(v,v.metric);
+            return Save;
+          }
+          if(x<320) {v.tools.beginCompare();v.page=Page::Compare;}
+          else v.page=Page::Compass;
         } else if (swipe || now-started<1200) back(v);
         break;
       case Page::Scene:

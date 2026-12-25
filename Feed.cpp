@@ -1,6 +1,7 @@
 #include "Feed.h"
 #include "Extras.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
@@ -18,7 +19,7 @@ bool fetchFile(const char *url, char *buffer, int capacity, int &bytes) {
   cfg.crt_bundle_attach = esp_crt_bundle_attach;
   cfg.timeout_ms = 12000;
   cfg.buffer_size = 4096;
-  cfg.user_agent = "BuoyWatch/0.2 (ESP32)";
+  cfg.user_agent = "BuoyWatch/0.3 (ESP32)";
   auto client = esp_http_client_init(&cfg);
   if (!client) return false;
   int n = 0, status = 0;
@@ -51,6 +52,7 @@ namespace {
 constexpr char stationsUrl[] = "https://www.ndbc.noaa.gov/activestations.xml";
 constexpr char reportsUrl[] = "https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt";
 constexpr char camerasUrl[] = "https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php";
+constexpr char cyclonesUrl[] = "https://www.nhc.noaa.gov/CurrentStorms.json";
 constexpr int maxFile = 512 * 1024;
 constexpr uint32_t retryAfter = 60000;
 std::atomic<uint32_t> pollEvery{300000};
@@ -59,6 +61,10 @@ bool pending;
 Feed feed{},published{};
 Stations *directory;
 CameraList cameras{};
+buoy::Cyclones cyclones{};
+buoy::ObservationCache cache{};
+uint32_t lastCacheAttempt;
+char preferred[11][12]{};
 buoy::Catalog *catalog;
 buoy::History *history;
 char *buffer;
@@ -85,10 +91,46 @@ void publish(const char *status, bool fault = false) {
   feed.fault = fault;
   xSemaphoreTake(lock,portMAX_DELAY);
   history->summarize(time(nullptr),feed.data,directory);
+  // A cached directory always replaces an empty result in its entirety.
+  // It never populates the live time series or contributes to live rankings.
+  feed.cached=!directory->count && cache.restore(*directory,feed.data);
+  if (feed.cached) feed.fetched=cache.fetched;
   directory->cameras=cameras;
+  directory->cyclones=cyclones;
   published=feed;
   pending=true;
   xSemaphoreGive(lock);
+}
+
+void readCache() {
+  Preferences saved;
+  if (!saved.begin("buoywatch",true) || !saved.isKey("obs-v1")) return;
+  if (saved.getBytesLength("obs-v1")==sizeof(cache) &&
+      saved.getBytes("obs-v1",&cache,sizeof(cache))==sizeof(cache) && cache.valid()) {
+    lastCacheAttempt=cache.fetched;
+    Serial.printf("[Cache] restored %u buoy reports\n",unsigned(cache.count));
+  } else {
+    cache.version=0;
+    Serial.println("[Cache] ignoring invalid saved reports");
+  }
+}
+
+void cacheLiveReports() {
+  if (feed.cached || !directory->count) return;
+  char ids[11][12];
+  xSemaphoreTake(lock,portMAX_DELAY);
+  memcpy(ids,preferred,sizeof(ids));
+  xSemaphoreGive(lock);
+  // Keep the latest reports in RAM for outages. Limit flash writes even
+  // across reboots, and leave free NVS space for Wi-Fi and other settings.
+  cache.capture(*directory,feed.fetched,ids,11);
+  if (!cache.valid()) return;
+  if (feed.fetched>=lastCacheAttempt && feed.fetched-lastCacheAttempt<3U*3600U) return;
+  lastCacheAttempt=feed.fetched;
+  Preferences saved;
+  if (!saved.begin("buoywatch",false) || saved.freeEntries()<150 ||
+      saved.putBytes("obs-v1",&cache,sizeof(cache))!=sizeof(cache))
+    Serial.println("[Cache] NVS unavailable or low space, retaining reports in RAM");
 }
 
 bool loadCatalog() {
@@ -121,6 +163,7 @@ bool refresh() {
   if (!rows) { publish("No recent observations", true); return false; }
   feed.fetched = now;
   publish("Updated");
+  cacheLiveReports();
   Serial.printf("[NOAA] %d reports, %d buoys, %d wave readings\n",
                 rows, feed.data.reporting, feed.data.waveCount);
   return true;
@@ -128,6 +171,7 @@ bool refresh() {
 
 void runFeed(void *) {
   uint32_t lastPoll = 0, lastSummary = 0, lastCamera = 0;
+  uint32_t lastCyclone = 0;
   bool connected = false, first = true, retry = false, retryCameras = false;
   for (;;) {
     bool online = WiFi.status() == WL_CONNECTED;
@@ -144,9 +188,19 @@ void runFeed(void *) {
         retry = !refresh();
         lastPoll = millis();
       }
+      extras::service();
       if (feed.fetched && (!lastCamera || millis()-lastCamera>=(retryCameras ? retryAfter : 1800000UL))) {
         retryCameras=!download(camerasUrl) || !cameras.update(buffer);
         lastCamera=millis();
+        publish(feed.status,feed.fault);
+      }
+      extras::service();
+      if (!lastCyclone || millis()-lastCyclone >= (cyclones.fault ? 300000UL : 900000UL)) {
+        int bytes;
+        bool received=fetchFile(cyclonesUrl,buffer,96*1024,bytes);
+        buoy::updateCyclones(cyclones,received ? buffer : nullptr,time(nullptr));
+        lastCyclone=millis();
+        Serial.printf("[NHC] %s, %d systems\n",cyclones.fault ? "unavailable" : "updated",cyclones.count);
         publish(feed.status,feed.fault);
       }
     }
@@ -170,6 +224,7 @@ bool startFeed() {
   new (directory) Stations;
   extras::begin();
   new (history) buoy::History();
+  readCache();
   publish("Waiting for Wi-Fi");
   return xTaskCreatePinnedToCore(runFeed, "NOAA", 18432, nullptr, 1, nullptr, 0) == pdPASS;
 }
@@ -188,4 +243,14 @@ bool readFeed(Feed &out, Stations &stations) {
 
 void setRefreshMinutes(unsigned minutes) {
   pollEvery.store(minutes*60000UL);
+}
+
+void setCacheFavorites(const char (*ids)[12],int count,const char *pinned) {
+  if (!lock) return;
+  xSemaphoreTake(lock,portMAX_DELAY);
+  memset(preferred,0,sizeof(preferred));
+  if (pinned) memcpy(preferred[0],pinned,strnlen(pinned,11));
+  for (int i=0;ids && i<count && i<10;++i)
+    memcpy(preferred[i+1],ids[i],strnlen(ids[i],11));
+  xSemaphoreGive(lock);
 }

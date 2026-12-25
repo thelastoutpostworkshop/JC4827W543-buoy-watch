@@ -42,6 +42,8 @@ struct TouchCheck {
     input=Touch{};
     now=500;
     v=current;
+    v.asleep=v.menuMore=v.slideShow=false;
+    v.log=nullptr;
     v.page=Page::Home;
     v.settingsTab=Tab::General;
     v.options=Options{};
@@ -50,10 +52,11 @@ struct TouchCheck {
     v.id[0]=0;
     v.metric=buoy::Rising;
     auto &sample=v.feed.data.best[buoy::Waves];
-    live=sample.id[0]!=0;
+    live=sample.id[0]!=0 && !v.feed.cached;
     if (!scratch) { expect(false); return; }
     if (!live) {
-      sample={"TEST","Touch fixture",21,-156,2,12,6,1010,24,0,1700000000,1700000000};
+      sample={"TEST","Touch fixture",21,-156,2,12,6,1010,24,0,1700000000,1700000000,
+              240,10,{.6f,3,-2,0},{60,60,60,60}};
     }
     // Use the live directory whenever it can exercise both pages and cameras.
     // Otherwise build a small data set in external memory, retaining the real
@@ -75,6 +78,7 @@ struct TouchCheck {
     lists();
     settings();
     invalid();
+    extensions();
     v.stations=nullptr;
     if (fixture) {
       fixture->~Stations();
@@ -113,6 +117,9 @@ private:
     for (int i=0;i<9;++i) s->top[buoy::Waves][i+1]=i<slot?i:i+1;
     s->cameras.count=1;
     strcpy(s->cameras.ids[0],sample.id);
+    s->cyclones.count=1;
+    s->cyclones.fetched=sample.timestamp;
+    s->cyclones.rows[0]={"TEST1","Fixture","Test system",21,-156,30,sample.timestamp};
     return s;
   }
 
@@ -284,13 +291,118 @@ private:
     timeSettings();
     expect(tap(80,246)==Touch::Repaint && v.settingsTab==Tab::General);
     back(Page::Menu);
-    expect(tap(360,235)==Touch::Repaint && v.page==Page::Home);
+    expect(tap(430,20)==Touch::Repaint && v.page==Page::Home);
     oneAction(455,20,Touch::Repaint);
     expect(v.page==Page::Settings && v.settingsTab==Tab::General && o.automatic);
     expect(tap(240,246)==Touch::Repaint && v.settingsTab==Tab::Display);
     expect(tap(430,150)==Touch::Save && o.startMetric==buoy::Wind);
     back(Page::Home);
     expect(v.metric==buoy::Waves && o.startMetric==buoy::Wind);
+  }
+  void extensions() {
+    v.options=Options{};
+    v.reindex();
+    v.asleep=true;
+    expect(tap(455,20)==Touch::Repaint && !v.asleep && v.page==Page::Home);
+    expect(tap(455,20)==Touch::Repaint && v.page==Page::Settings);
+    expect(tap(430,20)==Touch::Repaint && v.page==Page::MoreSettings);
+    expect(tap(430,62)==Touch::Save && v.options.region==1);
+    expect(tap(184,62)==Touch::Save && !v.options.region);
+    expect(tap(350,195)==Touch::Repaint && v.page==Page::Alerts);
+    for(int i=0;i<4;++i) {
+      expect(tap(433,62+i*44)==Touch::Save && v.options.levels[i]==1);
+      expect(tap(183,62+i*44)==Touch::Save && !v.options.levels[i]);
+    }
+    expect(tap(430,20)==Touch::Repaint && v.page==Page::Events);
+    // A station opened via Settings > Alerts must not overwrite the
+    // destination of the Settings back button.
+    buoy::Logbook log{};
+    log.count=1;
+    log.events[0].assign(v.stations->rows[0],buoy::Waves,0);
+    v.log=&log;
+    screen::draw(v);
+    expect(tap(150,90)==Touch::Repaint && v.page==Page::Station && v.selected());
+    back(Page::Events);
+    back(Page::Alerts);back(Page::MoreSettings);
+    v.log=nullptr;
+    expect(tap(240,246)==Touch::Repaint && v.moreTab==1);
+    for(int i=1;i<=4;++i) {
+      expect(tap(430,62)==Touch::Save && v.options.theme==i%4);
+      screen::draw(v);
+    }
+    expect(tap(184,106)==Touch::Save && v.options.dimStart==23);
+    expect(tap(430,150)==Touch::Save && v.options.dimEnd==8);
+    expect(screen::dimmed(1798201800U,v.options) && !screen::dimmed(1782923400U,v.options));
+    expect(tap(430,194)==Touch::Save && v.options.sleepSeconds()==30);
+    expect(tap(400,246)==Touch::Repaint && v.moreTab==2);
+    constexpr Page pages[]={Page::Device,Page::Network,Page::TouchTest,Page::ColorTest};
+    for(int i=0;i<4;++i) {
+      expect(tap(260,62+i*44)==Touch::Repaint && v.page==pages[i]);
+      if(i==2) expect(tap(47,76)==Touch::Repaint && v.target==1 && !v.miss);
+      if(i==3) expect(tap(300,170)==Touch::Repaint && v.color==1);
+      screen::draw(v);
+      back(Page::MoreSettings);
+    }
+    back(Page::Settings);back(Page::Home);
+    expect(tap(40,20)==Touch::Repaint && v.page==Page::Menu);
+    expect(tap(360,235)==Touch::Repaint && v.menuMore);
+    expect(tap(120,80)==Touch::Repaint && v.page==Page::Search);
+    expect(tap(168,132)==Touch::Repaint && !strcmp(v.tools.search.term,"4"));
+    expect(tap(430,20)==Touch::Repaint && !v.tools.search.term[0]);
+    expect(tap(150,58)==Touch::Repaint && v.page==Page::Station && v.selected());
+    expect(tap(240,196)==Touch::Repaint && v.page==Page::Compare);
+    expect(tap(150,58)==Touch::Repaint && v.tools.second[0] && strcmp(v.tools.second,v.id));
+    screen::draw(v);
+    expect(tap(430,20)==Touch::Repaint && !v.tools.second[0]);
+    back(Page::Station);
+    expect(tap(400,196)==Touch::Repaint && v.page==Page::Compass);
+    screen::draw(v);
+    back(Page::Station);back(Page::Search);back(Page::Menu);
+    expect(tap(360,80)==Touch::Repaint && v.page==Page::Nearby);
+    expect(tap(240,188)==Touch::Repaint && v.page==Page::Location);
+    tap(284,70); tap(70,140); tap(364,70);
+    expect(tap(119,246)==Touch::Save && v.page==Page::Nearby && v.options.homeSet &&
+           v.options.homeLat==1 && v.options.homeLon==-2);
+    expect(tap(220,90)==Touch::Repaint && v.page==Page::Station && v.selected());
+    back(Page::Nearby);back(Page::Menu);
+    constexpr Page tools[]={Page::StormWatch,Page::Cyclones,Page::Alerts,Page::Records};
+    for(int i=0;i<4;++i) {
+      expect(tap(i%2?360:120,i<2?155:235)==Touch::Repaint && v.page==tools[i]);
+      screen::draw(v);
+      if(i==1 && v.stations->cyclones.count) {
+        expect(tap(180,90)==Touch::Repaint && v.page==Page::StormDetail && v.storm());
+        screen::draw(v);
+        expect(tap(180,160)==Touch::Repaint && v.page==Page::Station && v.selected());
+        back(Page::StormDetail);back(Page::Cyclones);
+      }
+      back(Page::Menu);
+    }
+    back(Page::Menu);
+    expect(!v.menuMore);
+    expect(tap(360,155)==Touch::Repaint && v.page==Page::Cams);
+    expect(tap(430,20)==Touch::Load && v.page==Page::Photo && v.slideShow);
+    expect(tap(430,20)==Touch::Repaint && !v.slideShow);
+    back(Page::Cams);back(Page::Menu);
+    v.mapMetric=0;
+    expect(tap(120,80)==Touch::Repaint && v.page==Page::Map);
+    for(int i=1;i<=4;++i) expect(tap(240,20)==Touch::Repaint && v.mapMetric==i%4);
+    back(Page::Menu);back(Page::Home);
+    expect(tap(160,97)==Touch::Repaint && v.page==Page::Station);
+    expect(tap(430,20)==Touch::Save && v.options.count==1);
+    expect(tap(70,196)==Touch::Save && v.page==Page::Home && v.options.pinned[0]);
+    v.advance();
+    expect(v.current() && !strcmp(v.options.pinned,v.current()->id));
+    tap(35,20);tap(120,155);
+    expect(tap(430,20)==Touch::Save && v.page==Page::Home && v.favorites());
+    v.advance();
+    expect(v.current() && !strcmp(v.options.saved[0],v.current()->id));
+    v.offset=16;
+    v.origin=Page::StormWatch;v.page=Page::Station;
+    back(Page::StormWatch);
+    expect(!v.offset);
+    v.offset=16;v.page=Page::StormDetail;
+    back(Page::Cyclones);
+    expect(!v.offset);
   }
   void invalid() {
     expect(send(0x81,75,20)==Touch::Repaint && v.page==Page::Menu);

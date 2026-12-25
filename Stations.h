@@ -2,6 +2,22 @@
 #include "BuoyData.h"
 
 namespace buoy {
+constexpr const char *regions[]={"Worldwide","Great Lakes","Hawaii","Caribbean","Pacific","Atlantic","Gulf","Alaska"};
+constexpr int regionCount=sizeof(regions)/sizeof(regions[0]);
+// Geographic windows intentionally overlap (for example Hawaii and Pacific).
+inline bool inRegion(const Reading &r,int area) {
+  float a=r.lat,b=r.lon;
+  switch(area) {
+    case 1:return a>=41 && a<=49.2f && b>=-92.5f && b<=-75.5f;
+    case 2:return a>=16 && a<=30 && b>=-179 && b<=-150;
+    case 3:return a>=9 && a<=23.5f && b>=-89 && b<=-59;
+    case 4:return b<=-105 || b>=120 || (a<20 && b<=-90);
+    case 5:return b>=-82 && b<=20 && !inRegion(r,1) && !inRegion(r,3) && !inRegion(r,6);
+    case 6:return a>=18 && a<=31 && b>=-98 && b<=-81;
+    case 7:return a>=50 && a<=73 && (b<=-130 || b>=165);
+    default:return true;
+  }
+}
 // Equirectangular viewport. The map occupies columns 0..479 and rows 40..231.
 // A drag moves the map in screen pixels. Positive latitude points north.
 struct Map {
@@ -43,7 +59,7 @@ struct Map {
 
   // Search by distance, then by station ID (directory order). Repeated taps
   // advance through all hits within 14 px, including coincident positions.
-  int nearest(const Directory &d, int x, int y, int after = -1) const {
+  int nearest(const Directory &d, int x, int y, int after = -1,int region=0) const {
     if (x < 0 || x >= 480 || y < 40 || y >= 232) return -1;
     const int limit = 14 * 14;
     int previous = -1;
@@ -53,6 +69,7 @@ struct Map {
     }
     int first = -1, firstDist = limit + 1, next = -1, nextDist = limit + 1;
     for (int i = 0; i < d.count; ++i) {
+      if (!inRegion(d.rows[i],region)) continue;
       int dist = distance2(d.rows[i], x, y);
       if (dist > limit) continue;
       if (dist < firstDist) { first = i; firstDist = dist; }

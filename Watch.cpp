@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include <atomic>
+#include <esp_app_desc.h>
 #include <new>
 
 namespace watch {
@@ -34,20 +35,49 @@ QueueHandle_t samples;
 std::atomic<unsigned> touchErrors{0}, longestPoll{0};
 uint32_t longestLoop, lastLoop, longestRender;
 
+buoy::Logbook logbook;
+uint32_t activity,logChanged,photoStarted;
+bool saveLog;
+char build[28]="0.3-dev ";
+
+void updateLight() {
+  static int last=-1;
+  int level=ui.asleep?0:screen::dimmed(ui.utc,ui.options)?12:51*(ui.options.brightness+1);
+  if(last==level) return;
+  if(pwm) ledcWrite(backlight,level);
+  else digitalWrite(backlight,level?HIGH:LOW);
+  last=level;
+}
+
+void evaluate() {
+  ui.reindex();
+  // Keep watching the previous limits while the user edits the new ones.
+  Options limits=ui.options;
+  if(ui.page==screen::Page::Alerts)
+    memcpy(limits.levels,logbook.levels,sizeof(limits.levels));
+  if(!ui.feed.cached && ui.utc>=1704067200UL &&
+     logbook.observe(*stations,ui.area,limits,ui.utc)) {
+    saveLog=true;
+    logChanged=millis();
+  }
+}
+
 void applySettings(bool save) {
   const auto &o=ui.options;
-  if (pwm) ledcWrite(backlight,51*(o.brightness+1));
+  updateLight();
+  setCacheFavorites(o.saved,o.count,o.pinned);
+  if(save) evaluate();
   setRefreshMinutes(o.refreshMinutes());
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v4",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v5",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
 
 void requestMedia() {
-  lastMedia=millis();
+  lastMedia=photoStarted=millis();
   ui.extra=nullptr;
   ui.photoX=0;
   extras::request(ui.id,ui.page==screen::Page::Photo);
@@ -106,7 +136,9 @@ void samplePanel(void *) {
 }
 
 void handleSample(const Sample &sample) {
+  const auto prior=ui.page;
   const bool first=!touch.down && (sample.report[0]&15)==1;
+  if(sample.report[0]&15) activity=sample.at;
   auto result=touch.update(sample.report,sample.at,ui,net::inSetup());
   if (first) {
     changed=sample.at;
@@ -116,9 +148,11 @@ void handleSample(const Sample &sample) {
   if (result == Touch::Setup) net::requestSetup();
   if (result == Touch::Cancel) {
     net::cancelSetup();
+    ui.menuMore=ui.slideShow=false;
     Touch::select(ui,ui.metric);
   }
   if (result == Touch::Save) applySettings(true);
+  if(prior==screen::Page::Alerts && prior!=ui.page) evaluate();
   if (result == Touch::Load) requestMedia();
   changed=sample.at;
   manualInput=true;
@@ -133,13 +167,18 @@ void handleSample(const Sample &sample) {
 void render() {
   static int lastMetric=-1,direction=0;
   static uint32_t slideStarted;
+  if(ui.asleep) return;
   const bool home=ui.page==screen::Page::Home;
+  if(!net::inSetup() && !touch.down && !ui.options.reducedMotion &&
+      ((ui.page==screen::Page::Map && millis()-lastFrame>=650) ||
+       (ui.page==screen::Page::Compass && millis()-lastFrame>=120))) dirty=true;
   bool showSea=!net::inSetup() && (home || ui.page==screen::Page::Scene);
   if ((manualInput || ui.options.reducedMotion) && direction) {direction=0;dirty=true;}
   if (!dirty && (!showSea || ui.options.reducedMotion || touch.down ||
                  millis()-lastFrame < (direction?24:65))) return;
   lastFrame = millis();
   const int metric=home && showSea ? ui.metric : -1;
+  ui.animMs=lastFrame;
   if (metric<0 || manualInput || ui.options.reducedMotion) direction=0;
   else if (lastMetric>=0 && lastMetric!=metric && previousCard) {
     memcpy(previousCard,frame+screen::cardTop*screen::width,screen::cardPixels*sizeof(*frame));
@@ -192,17 +231,23 @@ void begin() {
     return;
   }
   ui.stations=new(stations) Stations;
+  ui.log=&logbook;
+  esp_app_get_elf_sha256(build+8,sizeof(build)-8);
+  build[18]=0;
+  ui.firmware=build;
   previousCard=static_cast<uint16_t *>(ps_malloc(screen::cardPixels*sizeof(*frame)));
   {
     Preferences saved;
     if (saved.begin("buoywatch",false)) {
       uint8_t record[sizeof(Options)];
       // Retain existing settings and favorites when upgrading older records.
-      for (const char *key: {"settings-v4","settings-v3","settings-v2","settings-v1"}) {
+      for (const char *key: {"settings-v5","settings-v4","settings-v3","settings-v2","settings-v1"}) {
         if (!saved.isKey(key)) continue;
         const size_t length=saved.getBytes(key,record,sizeof(record));
         if (ui.options.restore(record,length)) break;
       }
+      if(saved.isKey("log-v1") && (saved.getBytes("log-v1",&logbook,sizeof(logbook))!=sizeof(logbook)
+                                  || !logbook.valid())) logbook=buoy::Logbook{};
     }
     ui.metric=ui.options.startMetric;
   }
@@ -223,8 +268,9 @@ void begin() {
     touchReady=samples && xTaskCreatePinnedToCore(samplePanel,"GT911",4096,nullptr,2,nullptr,1)==pdPASS;
   }
   Serial.printf("[LCD] NV3041A initialized, GT911 %s\n",touchReady?"ready":"unavailable");
+  ui.touchReady=touchReady;
   net::begin();
-  changed = millis();
+  changed=activity=millis();
   ready = true;
 }
 
@@ -240,6 +286,13 @@ void tick() {
   const char *hint = net::setupHint();
   bool online = WiFi.status() == WL_CONNECTED;
   static bool wasSetup = false;
+  using screen::Page;
+  if(net::inSetup() || !touchReady) {
+    activity=millis();
+    ui.asleep=false;
+  }
+  if(!touch.down && ui.options.sleep && millis()-activity>=ui.options.sleepSeconds()*1000UL)
+    ui.asleep=true;
   if (hint != ui.wifi || online != ui.online || wasSetup != net::inSetup()) {
     wasSetup = net::inSetup();
     ui.wifi = hint;
@@ -250,8 +303,32 @@ void tick() {
   const uint32_t now=time(nullptr);
   if (ui.page==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Time &&
       !net::inSetup() && now/60!=ui.utc/60) dirty=true;
+  if(now/60!=ui.utc/60 && ui.page==Page::Home && ui.feed.cached) dirty=true;
   ui.utc=now;
+  updateLight();
+  if(!ui.asleep && !net::inSetup() && (ui.page==Page::Device || ui.page==Page::Network) &&
+      (dirty || millis()-lastFrame>=1000)) {
+    ui.rssi=online?WiFi.RSSI():0;
+    ui.heap=ESP.getFreeHeap();
+    ui.psram=ESP.getFreePsram();
+    ui.touchErrors=touchErrors.load();
+    dirty=true;
+  }
+  static bool retryLog=false;
+  if(saveLog && millis()-logChanged>=(retryLog?60000U:2500U) && !touch.down) {
+    Preferences saved;
+    saveLog=!saved.begin("buoywatch",false) ||
+            saved.putBytes("log-v1",&logbook,sizeof(logbook))!=sizeof(logbook);
+    retryLog=saveLog;
+    if(saveLog) {
+      Serial.println("[Records] NVS write failed");
+      logChanged=millis();
+    }
+  }
   if (readFeed(ui.feed,*stations)) {
+    evaluate();
+    if((ui.page==Page::StormWatch && ui.offset>=ui.area.watchCount) ||
+       (ui.page==Page::Cyclones && ui.offset>=stations->cyclones.count)) ui.offset=0;
     static bool hadData = false;
     if (!hadData && ui.feed.data.reporting) changed = millis();
     hadData = ui.feed.data.reporting > 0;
@@ -262,23 +339,33 @@ void tick() {
   const bool received=extras::read(media);
   if (received) {
     ui.extra=&media;
+    if(ui.loaded()) photoStarted=millis();
     ui.photoX=0;
     dirty=true;
   }
+  if(ui.page==Page::Photo && ui.slideShow && !ui.asleep && !touch.down &&
+      !net::inSetup() && online && stations->cameras.count) {
+    const uint32_t elapsed=millis()-photoStarted;
+    const bool loaded=ui.loaded() && media.status!=extras::Status::Loading;
+    const bool picture=loaded && media.status==extras::Status::Ready && media.pixels;
+    if(elapsed>=(picture?20000UL:loaded?5000UL:60000UL)) {
+      ui.slideIndex=(ui.slideIndex+1)%stations->cameras.count;
+      Touch::point(ui,stations->cameras.ids[ui.slideIndex]);
+      requestMedia();
+    } else if(picture && !ui.options.reducedMotion && millis()-lastFrame>=140 &&
+              media.width>480 && elapsed>=1000 && elapsed<=19000) {
+      ui.photoX=(media.width-480)*(elapsed-1000)/18000;
+      dirty=true;
+    }
+  }
   if ((ui.page==screen::Page::Trend || ui.page==screen::Page::Photo) &&
-      !net::inSetup() && ui.online && millis()-lastMedia>=ui.options.refreshMinutes()*60000UL)
+      !ui.asleep && !net::inSetup() && ui.online && millis()-lastMedia>=ui.options.refreshMinutes()*60000UL)
     requestMedia();
   if (!touch.down && ui.options.automatic && ui.page==screen::Page::Home && !net::inSetup() &&
       ui.feed.data.reporting && millis()-changed>=ui.options.rotateSeconds()*1000UL) {
-    for (int i=1;i<=buoy::Count;++i) {
-      int next = (ui.metric+i)%buoy::Count;
-      if (ui.feed.data.best[next].id[0]) {
-        Touch::select(ui,next);
-        changed = millis();
-        dirty = true;
-        break;
-      }
-    }
+    ui.advance();
+    changed=millis();
+    dirty=true;
   }
   render();
 #if BUOYWATCH_DEVELOPER
@@ -293,6 +380,9 @@ void tick() {
         touchErrors.load(),int(net::inSetup()));
     longestLoop=longestRender=0;
     longestPoll=0;
+    Serial.printf("[Watch] build=%s cached=%u NHC=%d fetched=%lu log=%d\n",ui.firmware,
+                  unsigned(ui.feed.cached),stations->cyclones.count,(unsigned long)stations->cyclones.fetched,
+                  int(logbook.count));
     Serial.printf("[BuoyWatch] uptime=%lus WiFi=%s NOAA=%s buoys=%d waves=%d cams=%d heap=%lu PSRAM=%lu\n",
       (unsigned long)(lastLog/1000),ui.wifi,ui.feed.status,ui.feed.data.reporting,
       ui.feed.data.waveCount,stations->cameras.count,(unsigned long)ESP.getFreeHeap(),

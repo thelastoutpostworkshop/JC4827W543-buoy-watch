@@ -34,7 +34,7 @@ struct Sky {
 // Approximate solar declination and equation of time, using a fractional
 // year measured from 1 January 2000. No dependency on the device time zone.
 Sky skyAt(const buoy::Reading &r, uint32_t utc) {
-  if (!utc) utc = r.timestamp;
+  if (utc < 946684800U) utc = r.timestamp;
   if (utc < 946684800U || !(fabsf(r.lat)<=90 && fabsf(r.lon)<=180))
     return {24.f, "--"};
   float minute = (utc%86400U)/60.f;
@@ -49,6 +49,39 @@ Sky skyAt(const buoy::Reading &r, uint32_t utc) {
   return {altitude, altitude < -6 ? "NIGHT" : altitude > 6 ? "DAY" :
                     sinf(angle) < 0 ? "DAWN" : "DUSK"};
 }
+
+// The leading periodic terms from Meeus, Astronomical Algorithms, ch. 48.
+// Return elongation in degrees, increasing from new through full to new.
+// These terms include the varying speeds of the Moon and Earth in orbit.
+float elongation(uint32_t utc) {
+  if (utc < 946684800U) return NAN;
+  float d = int(utc/86400U)-10957 + (utc%86400U)/86400.f - .5f;
+  float D = fmodf(297.85019f + d*12.190749f,360.f);
+  float M = (357.52911f + d*.9856003f)*rad;
+  float m = (134.96340f + d*13.064993f)*rad;
+  float v = D*rad;
+  float E = D + 6.289f*sinf(m) - 2.100f*sinf(M) + 1.274f*sinf(2*v-m)
+              + .658f*sinf(2*v) + .214f*sinf(2*m) + .110f*sinf(v);
+  return fmodf(E+360.f,360.f);
+}
+
+// Visual cues inferred from the observation. Cloud cover and spray are
+// illustrative, not measurements. Short, steep waves break more readily.
+struct Weather {
+  float wind, height, period, clouds, rough, spray;
+  explicit Weather(const buoy::Reading &r) {
+    wind = isfinite(r.wind) ? clamp(r.wind,0,35) : 5.f;
+    height = isfinite(r.wave) ? clamp(r.wave,0,20) : .25f+wind*.15f;
+    period = isfinite(r.period) && r.period>0 ? clamp(r.period,2,60) : 7.f;
+    float breeze = clamp((wind-3)/17,0,1);
+    float low = r.pressure>=800 && r.pressure<=1100 ?
+                clamp((1015-r.pressure)/24,-.4f,1.f) : 0;
+    clouds = clamp(.18f+.58f*breeze+.49f*low,0,1);
+    float steep = clamp(14*height/(period*period),0,1);
+    rough = clamp(.45f*breeze+.3f*steep+.25f*clamp(height/6,0,1),0,1);
+    spray = clamp((rough-.29f)*1.6f,0,1);
+  }
+};
 
 // All drawing coordinates are local to the strip.
 struct Canvas {
@@ -67,6 +100,30 @@ struct Canvas {
     }
   }
 };
+
+// The terminator is an ellipse projected onto the disk. Render the lit
+// fraction of each horizontal chord, leaving earthshine on the dark side.
+// This is a phase symbol, not a prediction of local moonrise or position.
+void moon(const Canvas &p, int x, int y, int r, float lit, bool right) {
+  const Color dark = rgb(0x253961), silver = rgb(0xfff7dc), rock = rgb(0xe1dfcf);
+  const int craters[][3] = {{-r/3,r/4,r/4},{r/3,-r/3,r/6},{r/3,r/2,r/9}};
+  p.disc(x,y,r+1,rgb(0x536789));
+  p.disc(x,y,r,dark);
+  for (int j=-r; j<=r; ++j) {
+    int half = nearest(sqrtf(float(r*r-j*j)));
+    int n = nearest((2*half+1)*lit);
+    int left = right ? half-n+1 : -half;
+    p.span(x+left,y+j,n,silver);
+    if (r<7 || !n) continue;
+    for (auto &spot : craters) {
+      int dy = j-spot[1];
+      if (abs(dy)>spot[2]) continue;
+      int dx = int(sqrtf(float(spot[2]*spot[2]-dy*dy)));
+      int start = max(left,spot[0]-dx);
+      p.span(x+start,y+j,min(left+n,spot[0]+dx+1)-start,rock);
+    }
+  }
+}
 
 // Compact, repeatable pattern for stars and specular highlights.
 unsigned hash(unsigned x) {
@@ -104,16 +161,18 @@ void cloud(const Canvas &p, int x, int y, int radius, int variant, Color hi, Col
   }
 }
 
-void sky(const Canvas &p, const Sky &a, int sun, int horizon, float t, float wind) {
-  Color top = a.tone(0x060f30,0x573d83,0x207cbb);
-  Color mid = a.tone(0x132e5c,0xf47773,0x68c4e5);
-  Color edge = a.tone(0x39597b,0xffcc78,0xfff2cb);
+float sky(const Canvas &p, const Sky &a, int sun, int horizon, float t,
+          const Weather &w, uint32_t utc, bool south) {
+  int cover = nearest(w.clouds*27);
+  Color top = mix(a.tone(0x060f30,0x573d83,0x207cbb),a.tone(0x081329,0x393756,0x34526b),cover);
+  Color mid = mix(a.tone(0x132e5c,0xf47773,0x68c4e5),a.tone(0x1b2a49,0x916182,0x738da2),cover);
+  Color edge = mix(a.tone(0x39597b,0xffcc78,0xfff2cb),a.tone(0x32405b,0xd9a37c,0xb9c7ca),cover);
   for (int y=0; y<=horizon; ++y) {
     int k = y*52/horizon;
     p.span(0,y,width,k<32 ? mix(top,mid,k) : mix(mid,edge,(k-32)*8/5));
   }
   if (a.altitude < 0) {
-    for (int i=0; i<64; ++i) {
+    for (int i=0; i<64-cover*2; ++i) {
       unsigned seed = hash(901+i);
       int x = seed%width, y = (seed>>10)%(horizon*4/5);
       int k = 4 + ((seed>>21)%20);
@@ -126,11 +185,12 @@ void sky(const Canvas &p, const Sky &a, int sun, int horizon, float t, float win
       }
     }
   }
-  bool night = a.altitude < -5.f;
+  bool night = a.altitude < -6.f;
+  float phase = night ? elongation(utc) : 180.f;
+  float lit = .5f-.5f*cosf(phase*rad);
   int r = max(3,p.h/9);
   int orb = horizon - nearest(horizon*clamp(.16f + fabsf(a.altitude)*.021f,.16f,.60f));
   Color glow = a.tone(0xc5ebff,0xffce78,0xfff7c4);
-  Color disk = night ? rgb(0xfff6d7) : rgb(0xfffee0);
   for (int y=0; y<horizon; ++y) {
     int dy = y-orb;
     Color base = p.pixels[y*width];
@@ -138,26 +198,28 @@ void sky(const Canvas &p, const Sky &a, int sun, int horizon, float t, float win
       int radius = r + (r*i*i)/8;
       if (abs(dy)>radius) continue;
       int half = int(sqrtf(float(radius*radius-dy*dy)));
-      p.span(sun-half,y,2*half+1,mix(base,glow,2+(4-i)*(night?2:4)));
+      int k = nearest((2+(4-i)*(night?2:4))*(.2f+.8f*lit)*(1-.7f*w.clouds));
+      p.span(sun-half,y,2*half+1,mix(base,glow,k));
     }
   }
-  p.disc(sun,orb,r,disk);
-  if (night) {
-    p.disc(sun-r/3,orb+r/4,r/4,rgb(0xe6e5d5));
-    p.disc(sun+r/3,orb-r/3,r/6,rgb(0xe6e5d5));
-    p.disc(sun+r/3,orb+r/2,r/9,rgb(0xe6e5d5));
+  if (!night) p.disc(sun,orb,r,mix(rgb(0xfffee0),edge,cover/2));
+  // Drifting cloud decks. Low pressure and stronger winds bring
+  // more banks into view, darken their bases and build taller clouds.
+  Color hi = mix(a.tone(0x3f5879,0xffcca3,0xffffee),a.tone(0x32466a,0xeaab97,0xb5cfda),cover);
+  Color shade = mix(a.tone(0x233c62,0xbb6579,0xa7d7e6),a.tone(0x121f3d,0x564367,0x425f78),cover);
+  for (int i=0; i<4+nearest(10*w.clouds); ++i) {
+    unsigned seed = hash(256+i);
+    float speed = (.45f + w.wind*.28f)*(1.f+(i%3)*.3f+.025f*(seed&7));
+    int x = int(fmodf(i*177.f + int(seed%47) + t*speed + 235.f,950.f))-235;
+    int level = i%3==0 ? 44 : i%3==1 ? 82 : 66;
+    int y = horizon*(level+int((seed>>9)%15)-7)/100;
+    float size = i%3==0 ? .21f : i%3==1 ? .08f : .12f;
+    int radius = max(2,nearest(horizon*size*(.72f+1.24f*w.clouds+.017f*((seed>>19)&15))));
+    cloud(p,x,y,radius,i%3==0 ? (i/3)%3 : (i/2)%3,hi,mix(hi,shade,14+i%5),shade);
   }
-  Color hi = a.tone(0x3f5879,0xffcca3,0xffffee);
-  Color shade = a.tone(0x233c62,0xbb6579,0xa7d7e6);
-  for (int i=0; i<7; ++i) {
-    float speed = (.45f + wind*.18f)*(1.f+(i%3)*.3f);
-    int x = int(fmodf(i*97.f + t*speed + 80.f,680.f))-80;
-    int y = horizon*(i%3==0 ? 50 : i%3==1 ? 84 : 69)/100;
-    int radius = max(2,horizon*(i%3==0 ? 27 : i%3==1 ? 8 : 13)/100);
-    cloud(p,x,y,radius,(i/2)%3,hi,mix(hi,shade,15),shade);
-  }
+  if (night) moon(p,sun,orb,r,lit,(phase<180.f)!=south);
   // Three distant gulls. Their wingtips move independently.
-  if (!night) for (int i=0; i<3; ++i) {
+  if (!night && w.rough<.8f) for (int i=0; i<3; ++i) {
     int x = 350 + i*27 + int(10*sinf(t*.22f));
     int y = horizon*(i==0 ? 47 : i==1 ? 29 : 36)/100;
     int wing = 3 + (i==1 ? p.h/35 : p.h/70);
@@ -167,6 +229,7 @@ void sky(const Canvas &p, const Sky &a, int sun, int horizon, float t, float win
       p.span(x+j,y-dy,1,rgb(0x293b55));
     }
   }
+  return lit*(1.f-.81f*w.clouds);
 }
 
 // Advance a sine by one column via complex multiplication. Only the initial
@@ -181,6 +244,32 @@ struct Oscillator {
     return old;
   }
 };
+
+// Tiny ballistic arcs starting at a breaking crest. Use the animation clock
+// directly so a still frame needs no simulation step or particle storage.
+void spindrift(const Canvas &p, int x, int y, float t, float intensity,
+               unsigned seed, Color white, Color mist) {
+  int count = nearest(intensity*14);
+  float extent = p.h*(.035f+.075f*intensity);
+  for (int i=0; i<count; ++i) {
+    seed = hash(seed+193U);
+    float age = t*(1.15f+(seed&7)*.07f)+((seed>>4)&255)/256.f;
+    age -= floorf(age);
+    float lift = extent*(.35f+((seed>>12)&63)*.012f);
+    float distance = extent*(.3f+((seed>>18)&63)*.023f);
+    int dx = nearest(distance*age + int((seed>>24)&7)-4);
+    int dy = nearest(4*lift*age*(1-age));
+    p.span(x+dx,y-dy,(i%4==0 && p.h>110) ? 2 : 1,age<.55f ? white : mist);
+  }
+}
+
+// Periodic, smooth interpolation for highlights. Avoid hundreds of trig
+// calls per frame in the reflection path.
+float drift(float cycle, unsigned seed) {
+  float v = cycle+(seed&255)/256.f;
+  v = 4*fabsf(v-floorf(v)-.5f)-1;
+  return v*(1.5f-.5f*v*v);
+}
 
 // Buoy in its own local coordinates. Transform its frame, solar panel,
 // beacon, and hull as a single rigid object about the waterline.
@@ -258,33 +347,53 @@ const char *light(const buoy::Reading &r, uint32_t utc) {
   return skyAt(r,utc).label;
 }
 
+float moonFraction(uint32_t utc) {
+  return .5f-.5f*cosf(elongation(utc)*rad);
+}
+
+const char *moonPhase(uint32_t utc) {
+  float phase = elongation(utc);
+  if (!isfinite(phase)) return "--";
+  // Give each principal phase roughly one calendar day, and name the
+  // crescents and gibbous phases on the intervening days.
+  if (phase<6 || phase>=354) return "New moon";
+  if (phase<84) return "Waxing crescent";
+  if (phase<96) return "First quarter";
+  if (phase<174) return "Waxing gibbous";
+  if (phase<186) return "Full moon";
+  if (phase<264) return "Waning gibbous";
+  if (phase<276) return "Last quarter";
+  return "Waning crescent";
+}
+
 void draw(uint16_t *frame, int top, int bottom, float seconds,
           const buoy::Reading &r, uint32_t utc) {
   top = max(0,top); bottom = min(272,bottom);
   if (!frame || bottom<=top) return;
-  if (!isfinite(seconds)) seconds=0;
+  if (!isfinite(seconds) || seconds<0 || seconds>5.e6f) seconds=0;
   Canvas p{frame+top*width,bottom-top};
   if (p.h<6) {
     std::fill(p.pixels,p.pixels+p.h*width,rgb(0x126382));
     return;
   }
   const Sky a = skyAt(r,utc);
-  float wind = isnan(r.wind) ? 5.f : clamp(r.wind,0,35);
-  float height = isnan(r.wave) ? .65f+wind*.08f : clamp(r.wave,0,20);
-  float period = isnan(r.period) ? 7.f : clamp(r.period,2,60);
-  float phase = tau*seconds/period;
-  float amplitude = p.h*(.016f+.096f*height/(height+3.2f));
+  const Weather w(r);
+  float phase = tau*seconds/w.period;
+  float amplitude = p.h*(.012f+.095f*w.height/(w.height+3.2f)+.022f*w.rough);
   int horizon = p.h*46/100;
   const int sun = 104;
-  sky(p,a,sun,horizon,seconds,wind);
+  float reflection = sky(p,a,sun,horizon,seconds,w,utc<946684800U ? r.timestamp : utc,r.lat<0);
 
-  const Color colors[] = {
+  Color colors[] = {
     a.tone(0x345681,0xc66b72,0x499eb8), a.tone(0x253f6b,0x955574,0x34839f),
     a.tone(0x18426b,0x634774,0x167591), a.tone(0x115075,0x2d5276,0x1392a4),
     a.tone(0x0b3959,0x203c5b,0x0a6682), a.tone(0x07243d,0x132945,0x0c4867)
   };
+  for (Color &water : colors) water=mix(water,rgb(0x142f4a),nearest(w.clouds*9));
   const Color shine = a.tone(0xbee8ff,0xffda95,0xfffee0);
   const Color foam = a.tone(0x65bfd1,0xeebbb1,0xaff8ef);
+  const Color white = a.tone(0xc2e2fa,0xffefda,0xf0ffff);
+  const Color mist = mix(white,colors[3],12);
   const int levels[] = {46,50,55,62,71,87};
   const float strength[] = {0.f,.16f,.32f,.55f,1.f,.84f};
   const float frequency[] = {.1f,.115f,.077f,.056f,.038f,.031f};
@@ -295,55 +404,89 @@ void draw(uint16_t *frame, int top, int bottom, float seconds,
   int half = nearest(35*scale);
   // One previous crest per column. No additional frame buffer or heap use.
   static int16_t previous[width], surface[129]; // half <= 62 for h <= 272
+  Color deep = colors[0];
+  float swellWeight = .82f-.09f*w.rough;
+  float rippleWeight = .13f+.19f*w.rough;
+  float chopWeight = .026f+.15f*w.rough;
   for (int layer=0; layer<6; ++layer) {
     float k = frequency[layer], speed = (layer==4 ? 1.f : 2.4f-.25f*layer);
     float theta = -phase*speed + 4.8f*layer;
-    int foamOffset = 35-nearest(fmodf(phase*speed/k,35.f));
-    Oscillator swell(theta,k), ripple(theta*1.67f,k*2.27f), chop(phase*1.8f,k*4.1f);
+    int foamOffset = 512-nearest(fmodf(phase*speed/k,512.f));
+    Oscillator swell(theta,k), ripple(theta*1.67f,k*2.27f),
+               chop(phase*1.8f+seconds*w.wind*.04f,k*4.1f);
     float amp = amplitude*strength[layer];
     int base = levels[layer]*p.h/100;
     Color water = colors[layer];
     Color ridge = mix(water,foam,layer==4 ? 27 : layer>2 ? 14 : 8);
-    Color deep = mix(water,rgb(0x001430),8);
+    Color shadow = mix(water,rgb(0x001430),8);
     Color sheen = mix(water,foam,10);
+    float breaking = .99f-.61f*w.rough+.06f*(4-layer);
+    int lastBreak = -40;
+    // Draw droplets after the complete wave face, so that the adjacent
+    // columns being filled cannot erase the downwind part of the arc.
+    int16_t peaks[20];
+    int peakCount = 0;
+    float prevDy=0, before=0;
     for (int x=0; x<width; ++x) {
-      float slope = amp*k*(.78f*swell.c+.61f*ripple.c+.45f*chop.c);
-      float dy = .78f*swell.next()+.27f*ripple.next()+.11f*chop.next();
+      if (x==bx && layer==4) {
+        float slope = amp*k*(swellWeight*swell.c+2.27f*rippleWeight*ripple.c+4.1f*chopWeight*chop.c);
+        tilt=clamp(slope,-.31f,.31f);
+      }
+      float dy = swellWeight*swell.next()+rippleWeight*ripple.next()+chopWeight*chop.next();
       int y = base + nearest(amp*dy);
       if (layer) y = max(int(previous[x])+1,y);
       y = min(y,p.h-1);
-      previous[x] = y;
-      if (x==bx && layer==4) { by=y; tilt=clamp(slope,-.31f,.31f); }
-      if (layer==4 && abs(x-bx)<=half) surface[x-bx+half]=y;
-      int end = layer==5 ? p.h : min(p.h,(levels[layer+1]*p.h/100)+int(amplitude*1.25f)+3);
-      Color *pixel = p.pixels+y*width+x;
-      for (int j=y; j<end; ++j,pixel+=width) {
-        int d = j-y;
-        *pixel = d==0 ? ridge : d==1 && layer>=3 ? sheen : d>p.h/14 ? deep : water;
+      // Fill the previous band only once its lower edge is known. This
+      // avoids overdrawing the entire wave excursion on every PSRAM pass.
+      if (layer) {
+        int from = previous[x];
+        for (int j=from+3; j<y; ++j)
+          p.pixels[j*width+x] = j-from>p.h/14 ? deep : colors[layer-1];
       }
-      if (layer>=3 && dy<-.47f && ((x+foamOffset)/5+layer)%7<4) {
-        p.span(x,y,1,foam);
-        if (dy<-.63f && p.h>100) p.span(x,y+1,1,foam);
-        if (height>2 && dy<-.78f) {
-          p.span(x,y-1,1,foam);
-          if ((x+layer)%7<3) p.span(x,y-2,1,ridge);
+      previous[x] = y;
+      if (x==bx && layer==4) by=y;
+      if (layer==4 && abs(x-bx)<=half) surface[x-bx+half]=y;
+      p.pixels[y*width+x] = ridge;
+      if (y+1<p.h) p.pixels[(y+1)*width+x] = layer>=3 ? sheen : water;
+      if (y+2<p.h) p.pixels[(y+2)*width+x] = water;
+      if (layer==5) for (int j=y+3; j<p.h; ++j)
+        p.pixels[j*width+x] = j-y>p.h/14 ? shadow : water;
+      if (layer>=2 && w.rough>.12f && dy < -breaking) {
+        unsigned seed = hash(((x+foamOffset)&511)/3+143*layer);
+        float curl = (-dy-breaking)*w.rough*(layer==2 ? .4f : 1.f);
+        int crest = nearest(curl*p.h*.044f);
+        int lip = crest + (seed%6==0);
+        for (int j=-lip; j<=min(2,crest); ++j)
+          p.span(x,y+j,1,j<=0 ? ((seed&7)==0 ? foam : white) : mist);
+        if (crest && seed%3==0) p.span(x,y-lip-2,1,foam);
+        if (layer>=3 && w.spray>0 && prevDy<before && prevDy<=dy && x-lastBreak>24) {
+          lastBreak=x;
+          peaks[peakCount++]=x; // 25-pixel separation gives at most 20 peaks.
         }
       }
+      before=prevDy;
+      prevDy=dy;
     }
+    for (int i=0; i<peakCount; ++i) {
+      int x=peaks[i], y=previous[x]-nearest(w.spray*p.h*.012f);
+      spindrift(p,x,y,seconds,w.spray*(layer==3 ? .5f : 1.f),
+                layer*17u+hash((x+foamOffset)&480),white,mist);
+    }
+    deep = shadow;
   }
   // Broken bands of reflected light, lengthening towards the viewer.
   for (int y=horizon+1; y<p.h; ++y) {
     unsigned seed = hash(1537+y);
     int depth = y-horizon;
-    int center = sun+nearest((4.f+depth*.24f)*sinf(seconds*1.9f+(seed%209)*.13f));
+    int center = sun+nearest((4.f+depth*.24f)*drift(seconds*.3f,seed));
     int len = 2+int((seed>>12)%18)+(p.h-y)/6;
-    if (seed%4 != 0) {
+    if (seed%4 != 0 && reflection>.01f) {
       Color base = p.pixels[y*width+center];
-      p.span(center-len/2,y,len,mix(base,shine,6+(seed%19)));
+      p.span(center-len/2,y,len,mix(base,shine,nearest(reflection*(6+(seed%19)))));
     }
     for (int j=0; j<4; ++j) {
       seed = hash(seed+293U);
-      int x = (seed%width)+nearest(4*sinf(seconds*.8f+(seed%157)));
+      int x = (seed%width)+nearest(4*drift(seconds*.13f,seed));
       Color base = p.pixels[y*width+min(width-1,max(0,x))];
       p.span(x,y,1+int((seed>>9)%9),mix(base,foam,3+(seed%7)));
     }
@@ -375,6 +518,14 @@ void draw(uint16_t *frame, int top, int bottom, float seconds,
       p.span(x,j,1,color);
     }
     if (froth<-1.3f && abs(dx)>18*scale) p.span(x,y-2,2,foam);
+  }
+  if (w.spray>0) {
+    int side = nearest(26*scale);
+    for (int dx : {-side,side}) {
+      int y = surface[dx+half];
+      spindrift(p,bx+dx,y,seconds,w.spray,dx<0 ? 149 : 371,white,mist);
+      p.span(bx+dx-3,y,7,white);
+    }
   }
 }
 } // namespace ocean
