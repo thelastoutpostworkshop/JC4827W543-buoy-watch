@@ -1,7 +1,7 @@
 #pragma once
 
 // Each call consumes one complete, NUL-terminated line. No Arduino or network
-// dependencies. Allocate Catalog and History once, outside the task stack.
+// dependencies. Keep Catalog, History and Directory outside the task stack.
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -20,9 +20,36 @@ struct Snapshot {
   int waveCount;
 };
 
+// Directory rows retain the station report time even when the latest valid
+// wave measurement was reported separately.
+inline uint32_t metricTime(const Reading &r, int metric) {
+  return metric == Waves || metric == Rising ? r.waveTimestamp : r.timestamp;
+}
+inline float metricValue(const Reading &r, int metric) {
+  switch (metric) {
+    case Waves: return r.wave;
+    case Wind: return r.wind;
+    case Pressure: return r.pressure;
+    case Cold: case Warm: return r.water;
+    case Rising: return r.rise;
+    default: return NAN;
+  }
+}
+
 namespace detail {
 const unsigned capacity = 1024;
 const uint32_t lifetime = 2U * 3600U;
+
+// All ranking paths use the same tie breakers, even without a directory.
+inline bool ranksBefore(const Reading &r, const Reading *other, int m) {
+  float value = metricValue(r, m);
+  if (isnan(value) || (m == Rising && value <= 0)) return false;
+  if (!other) return true;
+  float previous = metricValue(*other, m);
+  if (value != previous) return m == Pressure || m == Cold ? value < previous : value > previous;
+  if (metricTime(r, m) != metricTime(*other, m)) return metricTime(r, m) > metricTime(*other, m);
+  return strcmp(r.id, other->id) < 0;
+}
 
 inline void normalize(char *s) {
   for (; *s; ++s) if (*s >= 'a' && *s <= 'z') *s -= 'a' - 'A';
@@ -111,6 +138,64 @@ inline float number(const char *v, float lo, float hi) {
 }
 } // namespace detail
 
+struct Directory {
+  int count;
+  Reading rows[detail::capacity];
+  int top[Count][10];
+
+  Directory() { clear(); }
+  void clear() {
+    count = 0;
+    for (auto &list : top) for (int &index : list) index = -1;
+  }
+  const Reading *find(const char *id) const {
+    char key[sizeof(rows[0].id)];
+    if (!id || !*id || strlen(id) >= sizeof(key)) return nullptr;
+    strcpy(key, id);
+    detail::normalize(key);
+    int lo = 0, hi = count;
+    while (lo < hi) {
+      int mid = lo + (hi - lo) / 2;
+      int cmp = strcmp(key, rows[mid].id);
+      if (cmp == 0) return &rows[mid];
+      if (cmp < 0) hi = mid;
+      else lo = mid + 1;
+    }
+    return nullptr;
+  }
+private:
+  friend struct History;
+  void indexRows() {
+    // Shell sort uses a single temporary Reading and no recursion. Build the
+    // ranking lists only after sorting so their indices always refer to rows.
+    int gap = 1;
+    while (gap < count / 3) gap = 3 * gap + 1;
+    for (; gap; gap /= 3) {
+      for (int i = gap; i < count; ++i) {
+        Reading item = rows[i];
+        int j = i;
+        while (j >= gap && strcmp(rows[j-gap].id, item.id) > 0) {
+          rows[j] = rows[j-gap];
+          j -= gap;
+        }
+        rows[j] = item;
+      }
+    }
+    for (int i = 0; i < count; ++i) {
+      for (int m = 0; m < Count; ++m) {
+        int *list = top[m];
+        if (!detail::ranksBefore(rows[i], nullptr, m)) continue;
+        for (int j = 0; j < 10; ++j) {
+          if (list[j] >= 0 && !detail::ranksBefore(rows[i], &rows[list[j]], m)) continue;
+          for (int k = 9; k > j; --k) list[k] = list[k-1];
+          list[j] = i;
+          break;
+        }
+      }
+    }
+  }
+};
+
 struct Catalog {
   struct Station { char id[12], name[56]; };
   Catalog() : stations(), used(0) {}
@@ -198,8 +283,9 @@ struct History {
     return true;
   }
 
-  void summarize(uint32_t now, Snapshot &out) const {
+  void summarize(uint32_t now, Snapshot &out, Directory *directory = nullptr) const {
     memset(&out, 0, sizeof(out));
+    if (directory) directory->clear();
     for (const Entry &e : entries) {
       Reading r = e.last;
       if (!detail::fresh(now, r.timestamp)) continue;
@@ -217,13 +303,19 @@ struct History {
         r.waveTimestamp = 0;
         r.wave = r.period = NAN;
       }
-      consider(out.best[Wind], r, &Reading::wind, false);
-      consider(out.best[Pressure], r, &Reading::pressure, true);
-      consider(out.best[Cold], r, &Reading::water, true);
-      consider(out.best[Warm], r, &Reading::water, false);
-      r.timestamp = r.waveTimestamp;
-      consider(out.best[Waves], r, &Reading::wave, false);
-      if (r.rise > 0) consider(out.best[Rising], r, &Reading::rise, false);
+      if (directory) {
+        directory->rows[directory->count++] = r;
+      } else {
+        for (int m = 0; m < Count; ++m) {
+          Reading &winner = out.best[m];
+          if (detail::ranksBefore(r, winner.id[0] ? &winner : nullptr, m)) winner = r;
+        }
+      }
+    }
+    if (directory) directory->indexRows();
+    for (int m = 0; m < Count; ++m) {
+      if (directory && directory->top[m][0] >= 0) out.best[m] = directory->rows[directory->top[m][0]];
+      out.best[m].timestamp = metricTime(out.best[m], m);
     }
   }
 private:
@@ -245,13 +337,6 @@ private:
     }
     if (vacant) memset(vacant, 0, sizeof(Entry));
     return vacant;
-  }
-  static void consider(Reading &best, const Reading &r, float Reading::*field, bool lower) {
-    const float v = r.*field;
-    if (isnan(v)) return;
-    if (!best.id[0] || (lower ? v < best.*field : v > best.*field) ||
-        (v == best.*field && r.timestamp > best.timestamp))
-      best = r;
   }
 };
 } // namespace buoy

@@ -8,6 +8,7 @@ profiles:
     libraries:
       - GFX Library for Arduino (1.7.0)
       - TAMC_GT911 (1.0.2)
+      - JPEGDEC (1.8.4)
     port: COM8
     port_config:
       baudrate: "115200"
@@ -21,6 +22,7 @@ profiles:
     libraries:
       - GFX Library for Arduino (1.7.0)
       - TAMC_GT911 (1.0.2)
+      - JPEGDEC (1.8.4)
     port: COM8
     port_config:
       baudrate: "115200"

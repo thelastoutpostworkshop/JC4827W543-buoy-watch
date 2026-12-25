@@ -1,10 +1,12 @@
 #include "Screen.h"
+#include "Ocean.h"
 #include <stdio.h>
 #include <algorithm>
 
 namespace screen {
 namespace {
 #include "Assets.h"
+#include "Land.h"
 using namespace buoy;
 using Color = uint16_t;
 Color *frame;
@@ -80,45 +82,342 @@ void logo() {
   }
   text(47, 28, body, "BuoyWatch", ink);
 }
-void locator(const Reading &r, Color color) {
-  constexpr int left = 244, top = 42;
-  for (int y = 0; y < 112; ++y) {
-    for (int x = 0; x < 224; ++x) {
-      if (landMask[28*y + x/8] & (128 >> (x%8)))
-        pixel(left+x, top+y, rgb(0x38617a));
-      else if (!(x%28) || !(y%28)) pixel(left+x, top+y, rgb(0x143047));
+
+float convert(float value,int m,bool imperial) {
+  if(!imperial) return value;
+  switch(m) {
+    case Waves: case Rising: return value*3.28084f;
+    case Wind: return value*2.236936f;
+    case Pressure: return value*.029529983f;
+    default: return value*1.8f+32;
+  }
+}
+const char *unit(int m,bool imperial) {
+  constexpr const char *us[]={"ft","mph","inHg","F","F","ft/h"};
+  return imperial?us[m]:units[m];
+}
+void valueStr(char *out,float x,int m,bool imperial) {
+  if (!isfinite(x)) strcpy(out,"--");
+  else snprintf(out,24,m==Pressure && imperial?"%.2f %s":"%.1f %s",
+                convert(x,m,imperial),unit(m,imperial));
+}
+void clockLabel(char *s,uint32_t time) {
+  if(time) snprintf(s,24,"%02u:%02u UTC",unsigned(time/3600%24),unsigned(time/60%60));
+  else strcpy(s,"--");
+}
+void header(const char *label,const char *action="") {
+  rect(0,0,480,40,blue);
+  center(43,26,small,"< Back",mint);
+  center(238,27,body,label,ink);
+  center(426,26,small,action,mint);
+}
+void banner(int y,const char *label,const char *hint) {
+  center(240,y,body,label,mint);
+  center(240,y+29,small,hint,muted);
+}
+void buttons(const char *const *labels,int count,int selected=-1,Color tint=mint) {
+  const int w=480/count;
+  rect(0,seaBottom,480,55,blue);
+  for(int i=0;i<count;++i) {
+    if(i==selected) {
+      rect(i*w,seaBottom,w,55,rgb(0x174459));
+      rect(i*w,seaBottom,w,3,tint);
+    }
+    center(i*w+w/2,250,small,labels[i],i==selected?tint:ink);
+  }
+}
+void miniMap(const Reading &r,Color color) {
+  constexpr int left=270,top=41;
+  for(int y=0;y<94;++y) for(int x=0;x<188;++x) {
+    int u=x*224/188, v=y*112/94;
+    if(landMask[28*v+u/8] & (128>>(u%8))) pixel(left+x,top+y,rgb(0x416881));
+    else if(!(x%31) || !(y%31)) pixel(left+x,top+y,rgb(0x17344a));
+  }
+  int x=left+int((r.lon+180)*188/360);
+  int y=top+int((90-r.lat)*94/180);
+  y=std::max(top+7,std::min(seaTop-8,y));
+  disc(x,y,7,color);disc(x,y,6,navy);disc(x,y,3,color);
+}
+void home(const View &v) {
+  int m=v.metric;
+  bool us=v.options.units;
+  auto &r=v.feed.data.best[m];
+  char s[64];
+  for(int i=0;i<3;++i) rect(14,13+i*6,21,2,mint);
+  text(45,26,body,"BuoyWatch",ink);
+  if (!v.online) snprintf(s,sizeof s,"%s",v.wifi);
+  else if (v.feed.fault) strcpy(s,"Retrying");
+  else snprintf(s,sizeof s,"%d buoys",v.feed.data.reporting);
+  center(216,25,small,s,v.online && !v.feed.fault ? muted : gold);
+  if(r.id[0]) {
+    clockLabel(s,r.timestamp);
+    center(323,25,small,s,muted);
+  }
+  center(430,25,small,v.options.automatic?"AUTO":"HOLD",mint);
+  rect(0,37,480,1,blue);
+  if(!r.id[0]) {
+    auto status=v.online?v.feed.status:v.wifi;
+    if(v.feed.data.reporting) status=m==Rising?"No positive wave rise yet":"No recent measurement";
+    banner(79,status?status:"Starting...",
+           !v.online?"Tap to set up Wi-Fi":m==Rising?"Needs wave readings at least 20 minutes apart":
+           v.feed.fault?"Retrying in one minute":"NOAA National Data Buoy Center");
+  } else {
+    text(14,60,body,titles[m],accent[m]);
+    snprintf(s,sizeof s,m==Pressure && us?"%.2f":"%.1f",convert(metricValue(r,m),m,us));
+    const char *suffix=unit(m,us);
+    const Glyph *face=measure(number,s)+measure(body,suffix)>222?compact:number;
+    int end=text(11,112,face,s,ink);
+    bool temp=m==Cold || m==Warm;
+    if(temp) {disc(end+11,98,3,accent[m]);disc(end+11,98,1,navy);}
+    text(end+(temp?17:7),111,body,suffix,accent[m]);
+    int label=text(15,132,small,r.id,accent[m]);
+    snprintf(s,sizeof s,"%.1f%c  %.1f%c",fabsf(r.lat),r.lat<0?'S':'N',fabsf(r.lon),r.lon<0?'W':'E');
+    text(label+8,132,small,strcmp(r.name,r.id)?r.name:s,ink,257);
+    miniMap(r,accent[m]);
+  }
+  buttons(nav,6,m,accent[m]);
+}
+void menu(const View &v) {
+  header("Explore","Home");
+  const char *names[]={"World map","Top 10","Favorites","Buoy cameras","Settings","Dashboard"};
+  char map[32],fav[32],cams[32];
+  snprintf(map,sizeof map,"%d reporting stations",v.feed.data.reporting);
+  snprintf(fav,sizeof fav,"%d of 10 saved",v.options.count);
+  snprintf(cams,sizeof cams,"%d camera stations",v.stations?v.stations->cameras.count:0);
+  const char *sub[]={map,titles[v.metric],fav,cams,"Units, Wi-Fi, display","Ocean extremes"};
+  for(int i=0;i<6;++i) {
+    int x=(i%2)*240,y=40+(i/2)*77;
+    rect(x+5,y+5,230,70,rgb(0x102c41));
+    rect(x+5,y+5,3,70,accent[i]);
+    text(x+19,y+34,body,names[i],ink);
+    text(x+19,y+57,small,sub[i],muted);
+    text(x+209,y+44,body,">",accent[i]);
+  }
+}
+void mapScreen(const View &v) {
+  char s[60];
+  snprintf(s,sizeof s,"World map   %dx",1<<v.map.zoom);
+  header(s,"Reset");
+  // Convert each column once, then scan the compressed land edges in order.
+  uint16_t lon[480];
+  float a,b;
+  for(int x=0;x<480;++x) {
+    v.map.geo(x,40,a,b);
+    lon[x]=uint16_t((b+180)*(4096.f/360.f))%4096;
+  }
+  for(int y=40;y<232;++y) {
+    v.map.geo(0,y,a,b);
+    int row=std::max(0,std::min(2047,int((90-a)*(2048.f/180.f))));
+    const auto *start=edges+offsets[row], *last=edges+offsets[row+1];
+    const auto *next=start;
+    for(int x=0;x<480;++x) {
+      if(x && lon[x]<lon[x-1]) next=start;
+      while(next<last && *next<=lon[x]) ++next;
+      if((next-start)&1) pixel(x,y,rgb(0x375b72));
+      else if(x%60==0 || (y-40)%48==0) pixel(x,y,rgb(0x132e42));
     }
   }
-  const int px = left + int((r.lon+180)*224/360);
-  const int py = top + int((90-r.lat)*112/180);
-  disc(px, py, 8, color);
-  disc(px, py, 7, navy);
-  disc(px, py, 4, color);
-}
-void stationDetail(const Reading &r) {
-  char s[80];
-  text(18,69,body,r.name,ink,462);
-  snprintf(s,sizeof s,"%s    %.2f %c   %.2f %c",r.id,fabsf(r.lat),r.lat<0?'S':'N',
-           fabsf(r.lon),r.lon<0?'W':'E');
-  text(18,91,small,s,muted);
-  const char *names[] = {"Wave height","Peak period","Water temp","Wind speed","Pressure","Wave time"};
-  const char *suffix[] = {" m"," s"," C"," m/s"," hPa",""};
-  const float values[] = {r.wave,r.period,r.water,r.wind,r.pressure,NAN};
-  for (int i=0;i<6;++i) {
-    int x=18+155*(i%3), y=117+54*(i/3);
-    text(x,y,small,names[i],muted);
-    if (i==5 && r.waveTimestamp) {
-      snprintf(s,sizeof s,"%02u:%02u UTC",unsigned(r.waveTimestamp/3600%24),
-               unsigned(r.waveTimestamp/60%60));
-    } else if (isnan(values[i])) strcpy(s,"--");
-    else snprintf(s,sizeof s,"%.1f%s",values[i],suffix[i]);
-    text(x,y+24,body,s,i<2 || i==5 ? mint : ink);
+  const auto *r=v.selected();
+  int x,y;
+  if (v.stations) for(int i=0;i<v.stations->count;++i) {
+    const auto &p=v.stations->rows[i];
+    if(!v.map.project(p.lat,p.lon,x,y)) continue;
+    disc(x,y,v.map.zoom>1?4:2,v.options.slot(p.id)>=0?gold:mint);
   }
+  if(r && v.map.project(r->lat,r->lon,x,y)) {
+    disc(x,y,8,ink);disc(x,y,6,navy);disc(x,y,4,gold);
+  }
+  rect(0,232,480,40,blue);
+  center(34,260,title,"-",mint);
+  center(446,260,title,"+",mint);
+  if(r) {
+    int end=text(75,258,small,r->id,gold);
+    text(end+7,258,small,strcmp(r->name,r->id)?r->name:"Station",ink,339);
+    text(352,258,small,"Open >",mint);
+  } else center(240,258,small,v.feed.data.reporting?"Tap a buoy or drag to pan":"Waiting for buoy reports",muted);
+}
+void list(const View &v) {
+  const bool rank=v.page==Page::Top,saved=v.page==Page::Saved;
+  char s[80];
+  snprintf(s,sizeof s,"Top 10   /   %s",nav[v.metric]);
+  header(rank?s:saved?"Favorites":"Buoy cameras",rank?"Category >":"");
+  int length=v.listSize();
+  if(!length) {
+    if(rank) banner(130,"No rankings yet","Swipe to switch categories");
+    else if(saved) banner(130,"No favorites yet","Open a station and tap Save");
+    else banner(130,"No camera list yet",v.online?"Waiting for NOAA's camera directory":"Reconnect to Wi-Fi to load the directory");
+    return;
+  }
+  for(int i=0;i<5;++i) {
+    int index=v.offset+i;
+    const char *id=v.listId(index);
+    if(!id) break;
+    int y=40+i*38;
+    auto r=v.stations?v.stations->find(id):nullptr;
+    if(i%2) rect(0,y,480,38,rgb(0x0e2538));
+    snprintf(s,sizeof s,"%d",index+1);
+    center(20,y+24,small,s,muted);
+    int pos=text(40,y+24,small,id,v.options.slot(id)>=0?gold:mint);
+    if(r && strcmp(id,r->name)) snprintf(s,sizeof s,"%s",r->name);
+    else if(r) snprintf(s,sizeof s,"%.1f%c  %.1f%c",fabsf(r->lat),r->lat<0?'S':'N',fabsf(r->lon),r->lon<0?'W':'E');
+    else strcpy(s,saved?"No recent report":"NOAA BuoyCAM");
+    text(std::max(104,pos+9),y+24,small,s,ink,335);
+    if(v.page==Page::Cams) strcpy(s,"Photo >");
+    else if(r) valueStr(s,metricValue(*r,v.metric),v.metric,v.options.units);
+    else strcpy(s,"--");
+    text(465-measure(small,s),y+24,small,s,rank?accent[v.metric]:mint);
+  }
+  rect(0,230,480,42,blue);
+  snprintf(s,sizeof s,"%d of %d",v.offset/5+1,(length+4)/5);
+  center(240,257,small,s,muted);
+  if(v.offset) text(14,257,small,"< Previous",mint);
+  if(v.offset+5<length) text(409,257,small,"Next >",mint);
+}
+void settings(const View &v) {
+  const auto &o=v.options;
+  header(v.savingError?"Save failed":"Settings");
+  const char *labels[]={"Units","Brightness","Refresh","Auto rotate","Wi-Fi setup"};
+  for(int row=0;row<5;++row) {
+    const int y=40+(row*232)/5;
+    char s[48];
+    switch(row) {
+      case 0: strcpy(s,o.units?"Imperial":"Metric");break;
+      case 1: snprintf(s,sizeof s,"%d%%",20*(o.brightness+1));break;
+      case 2: snprintf(s,sizeof s,"%u min",o.refreshMinutes());break;
+      case 3: if(o.automatic) snprintf(s,sizeof s,"%u sec",o.rotateSeconds());else strcpy(s,"Off");break;
+      default: snprintf(s,sizeof s,"%s",v.wifi);break;
+    }
+    rect(15,y+45,450,1,blue);
+    text(17,y+29,body,labels[row],ink);
+    if(row<4) center(254,y+29,body,"<",mint);
+    center(348,y+29,body,s,row==4?muted:mint);
+    center(445,y+29,body,">",mint);
+  }
+}
+
+void station(const View &v) {
+  const auto *r=v.selected();
+  char s[80];
+  snprintf(s,sizeof s,"Station %s",v.id);
+  bool fav=v.options.slot(v.id)>=0;
+  header(s,fav?"Remove":v.options.count==10?"List full":"Save +");
+  if (!r) {
+    banner(112,"No recent station report","Check the history or try again later");
+  } else {
+    text(16,64,body,r->name,ink,463);
+    char t[24];
+    clockLabel(t,r->timestamp);
+    snprintf(s,sizeof s,"%.2f %c   %.2f %c       %s     /     %s",fabsf(r->lat),r->lat<0?'S':'N',
+              fabsf(r->lon),r->lon<0?'W':'E',t,ocean::light(*r,v.utc));
+    text(16,86,small,s,muted);
+    const char *names[]={"Wave height","Peak period","Water temp","Wind speed","Pressure","Wave time"};
+    int metrics[]={Waves,-1,Cold,Wind,Pressure,-1};
+    for(int i=0;i<6;++i) {
+      int x=16+(i%3)*155, y=113+55*(i/3);
+      text(x,y,small,names[i],muted);
+      if(i==5) clockLabel(s,r->waveTimestamp);
+      else if(i==1) {
+        if(isfinite(r->period)) snprintf(s,sizeof s,"%.1f s",r->period);
+        else strcpy(s,"--");
+      } else valueStr(s,metricValue(*r,metrics[i]),metrics[i],v.options.units);
+      text(x,y+24,body,s,i==0||i==1||i==5?mint:ink);
+    }
+  }
+  const char *labels[]={r?"Ocean":"--","24 hours",r?"Locate":"--","Camera"};
+  buttons(labels,4);
+}
+bool extraReady(const View &v) {
+  bool cam=v.page==Page::Photo;
+  char s[48];
+  snprintf(s,sizeof s,cam?"BuoyCAM   %s":"24 hours   %s",v.id);
+  header(s,"Refresh");
+  if (!v.loaded() || v.extra->status==extras::Status::Loading) {
+    banner(122,cam?"Loading panorama...":"Loading observations...","NOAA National Data Buoy Center");
+    return false;
+  }
+  if(v.extra->status==extras::Status::Ready) return true;
+  if (v.extra->status==extras::Status::Unavailable)
+    banner(123,cam?"No recent camera image":"No station history",
+           cam?"Try a station under Buoy cameras":"No usable reports in the last 24 hours");
+  else banner(123,v.online?"Download failed":"Offline","Tap Refresh to try again");
+  return false;
+}
+void photo(const View &v) {
+  if (!extraReady(v)) return;
+  const auto &p=*v.extra;
+  if(!p.pixels || p.width<480 || p.height<192) return;
+  int x=std::max(0,std::min(v.photoX,p.width-480));
+  for(int y=0;y<192;++y) memcpy(frame+(y+40)*480,p.pixels+y*p.width+x,480*2);
+  rect(0,232,480,40,blue);
+  if(p.width>480) {
+    rect(15,241,450,3,rgb(0x315675));
+    rect(15+x*450/p.width,239,480*450/p.width,7,mint);
+    center(240,265,small,"Drag panorama   /   Latest available NOAA image",ink);
+  } else center(240,258,small,"Latest available NOAA image",ink);
+}
+void line(int x,int y,int u,int v,Color c) {
+  int dx=abs(u-x),dy=-abs(v-y),sx=x<u?1:-1,sy=y<v?1:-1,error=dx+dy;
+  for(;;) {
+    pixel(x,y,c); pixel(x,y+1,c);
+    if(x==u && y==v) break;
+    int p=2*error;
+    if(p>=dy) {error+=dy;x+=sx;}
+    if(p<=dx) {error+=dx;y+=sy;}
+  }
+}
+void chart(const View &v) {
+  const char *labels[]={"Waves","Wind","Water","Pressure"};
+  constexpr int graphMetrics[]={Waves,Wind,Cold,Pressure};
+  const int m=graphMetrics[v.graph];
+  buttons(labels,4,v.graph,accent[m]);
+  if (!extraReady(v)) return;
+  const auto &h=v.extra->history;
+  auto value=[&](const extras::Point &p) {
+    return convert(v.graph==0?p.wave:v.graph==1?p.wind:v.graph==2?p.water:p.pressure,m,v.options.units);
+  };
+  unsigned now=v.utc;
+  float lo=1e6f,hi=-1e6f,latest=NAN;
+  uint32_t when=0;
+  int usable=0;
+  for(int i=0;i<h.count;++i) {
+    float a=value(h.points[i]);
+    if(!isfinite(a) || h.points[i].timestamp>now || now-h.points[i].timestamp>86400) continue;
+    ++usable;lo=std::min(lo,a);hi=std::max(hi,a);latest=a;when=h.points[i].timestamp;
+  }
+  if (!usable) {banner(114,"No data for this metric","Try another measurement below");return;}
+  char s[72],t[24];
+  clockLabel(t,when);
+  snprintf(s,sizeof s,"%s     %.*f %s",labels[v.graph],m==Pressure && v.options.units?2:1,
+           latest,unit(m,v.options.units));
+  text(14,65,body,s,accent[m]);
+  text(374,65,small,t,muted);
+  if (lo==hi) {lo-=.5f;hi+=.5f;}
+  for(int i=0;i<3;++i) {
+    int y=84+i*49;
+    rect(73,y,391,1,rgb(0x274358));
+    snprintf(s,sizeof s,"%.*f",hi-lo<.2f?2:1,hi-(hi-lo)*i*.5f);
+    text(65-measure(small,s),y+5,small,s,muted);
+  }
+  text(72,205,small,"24h ago",muted);
+  center(268,205,small,"12h ago",muted);
+  text(437,205,small,"Now",muted);
+  int px=-1,py=0;
+  uint32_t prior=0;
+  for(int i=0;i<h.count;++i) {
+    auto &p=h.points[i];
+    float a=value(p);
+    if(!isfinite(a) || p.timestamp>now || now-p.timestamp>86400) continue;
+    int x=468-int((now-p.timestamp)*390UL/86400UL);
+    int y=182-int((a-lo)*98.f/(hi-lo));
+    if(px>=0 && p.timestamp-prior<=5400) line(px,py,x,y,accent[m]);
+    disc(x,y,usable<36?2:1,accent[m]);
+    px=x;py=y;prior=p.timestamp;
+  }
+  if(px>=0) disc(px,py,3,ink);
 }
 } // namespace
 
-void begin(uint16_t *pixels) { frame = pixels; }
-
+void begin(uint16_t *pixels) {frame=pixels;}
 void setupPage(const char *ap, const char *password, const char *hint) {
   rect(0,0,width,height,navy);
   logo();
@@ -136,85 +435,55 @@ void setupPage(const char *ap, const char *password, const char *hint) {
   text(370,251,body,"Cancel",mint);
 }
 
+
 void draw(const View &v) {
-  const int m=v.metric;
-  const Reading &r=v.feed.data.best[m];
-  Color tint=accent[m];
-  char s[64];
   rect(0,0,width,height,navy);
-  logo();
-  if (!v.online) snprintf(s,sizeof s,"%s",v.wifi);
-  else if (v.feed.fault) strcpy(s,"Retrying");
-  else snprintf(s,sizeof s,"%d buoys",v.feed.data.reporting);
-  center(226,26,small,s,v.online && !v.feed.fault ? muted : gold);
-  if (r.id[0]) {
-    snprintf(s,sizeof s,"%02u:%02u UTC",unsigned(r.timestamp/3600%24),unsigned(r.timestamp/60%60));
-    text(293,26,small,s,muted);
+  switch(v.page) {
+    case Page::Home: home(v);break;
+    case Page::Menu: menu(v);break;
+    case Page::Map: mapScreen(v);break;
+    case Page::Saved: case Page::Cams: case Page::Top: list(v);break;
+    case Page::Station: station(v);break;
+    case Page::Settings: settings(v);break;
+    case Page::Trend: chart(v);break;
+    case Page::Photo: photo(v);break;
+    case Page::Scene: {
+      const auto *r=v.selected();
+      header(v.id,r?ocean::light(*r,v.utc):"--");
+      if (!r) {banner(105,"No recent observation","Tap to go back");break;}
+      char a[24],b[24],s[100];
+      valueStr(a,r->wave,Waves,v.options.units);
+      valueStr(b,r->wind,Wind,v.options.units);
+      snprintf(s,sizeof s,"Waves %s     Wind %s",a,b);
+      text(14,254,body,s,ink);
+      text(385,253,small,v.parent==Page::Home?"Station >":"< Back",mint);
+      break;
+    }
   }
-  text(400,26,small,v.detail ? "BACK" : v.automatic ? "AUTO" : "HOLD",tint);
-  rect(0,38,width,1,blue);
-  if (!r.id[0]) {
-    center(240,85,title,v.feed.data.reporting ? titles[m] : "BuoyWatch",ink);
-    const char *status = !v.online ? v.wifi : v.feed.status;
-    if (v.feed.data.reporting) status = m==Rising ? "No positive rise yet" : "No recent measurement";
-    center(240,114,body,status,tint);
-    const char *hint = !v.online ? "Tap here to set up Wi-Fi" :
-      (m==Rising && v.feed.data.reporting) ? "Needs wave readings at least 20 minutes apart" :
-      v.feed.fault ? "Retrying in one minute" : "NOAA National Data Buoy Center";
-    center(240,139,small,hint,muted);
-  } else if (v.detail) {
-    stationDetail(r);
-  } else {
-    const float values[]={r.wave,r.wind,r.pressure,r.water,r.water,r.rise};
-    text(16,63,body,titles[m],tint);
-    snprintf(s,sizeof s,"%.1f",values[m]);
-    const Glyph *face = measure(number,s) > 167 ? compact : number;
-    const int end=text(13,117,face,s,ink);
-    if (m==Cold || m==Warm) {
-      disc(end+12,102,3,tint);
-      disc(end+12,102,1,navy);
+}
+// Slide only the observation and map, leaving the controls and sea in place.
+void slide(const uint16_t *previous,int distance) {
+  int advance=abs(distance);
+  if(advance>=width) return;
+  const int remain=width-advance;
+  for(int y=cardTop;y<seaTop;++y,previous+=width) {
+    auto *p=frame+y*width;
+    if(distance>=0) {
+      memmove(p+remain,p,advance*sizeof(*p));
+      memcpy(p,previous+advance,remain*sizeof(*p));
+    } else {
+      memmove(p,p+remain,advance*sizeof(*p));
+      memcpy(p+advance,previous,remain*sizeof(*p));
     }
-    text(end+((m==Cold||m==Warm)?17:7),116,body,units[m],tint);
-    const int label=text(16,143,small,r.id,tint);
-    if (strcmp(r.name,r.id)) text(label+9,143,small,r.name,ink,234);
-    else {
-      snprintf(s,sizeof s,"%.1f%c  %.1f%c",fabsf(r.lat),r.lat<0?'S':'N',fabsf(r.lon),r.lon<0?'W':'E');
-      text(label+9,143,small,s,ink);
-    }
-    locator(r,tint);
-  }
-  rect(0,seaBottom,width,height-seaBottom,blue);
-  for (int i=0;i<Count;++i) {
-    if (i==m) {
-      rect(80*i,seaBottom,80,55,rgb(0x174459));
-      rect(80*i,seaBottom,80,3,tint);
-    }
-    center(40+i*80,250,small,nav[i],i==m?tint:ink);
   }
 }
 
-// Move only the lower strip. Wave height controls the excursion in pixels.
-void ocean(float seconds, float wave, float period) {
-  const float a = isnan(wave) ? 3.f : std::min(11.f,2.f+1.3f*wave);
-  const float phase = seconds*6.2831853f / (isnan(period) ? 8.f : std::max(3.f,period));
-  auto surface = [=](int x) {return 193 + int(a*sinf(.044f*x - phase));};
-  rect(0,seaTop,width,seaBottom-seaTop,navy);
-  for (int x=0;x<width;++x) {
-    int back=181+int(a*.64f*sinf(x*.031f-phase*.74f));
-    rect(x,back,1,seaBottom-back,rgb(0x114360));
-  }
-  int x=363+int(3*sinf(phase)), y=surface(x);
-  rect(x-1,y-21,3,19,gold);
-  disc(x,y-22,3,rgb(0xff7958));
-  rect(x-5,y-16,11,5,gold);
-  rect(x-12,y-6,25,9,rgb(0xef9138));
-  rect(x-14,y-7,29,4,rgb(0xffd971));
-  for (int i=0;i<width;++i) {
-    int front=206+int(a*.65f*sinf(i*.06f-phase*1.22f));
-    int h=surface(i);
-    rect(i,h,1,seaBottom-h,rgb(0x157991));
-    rect(i,h,1,2,rgb(0x68dcea));
-    rect(i,front,1,seaBottom-front,rgb(0x10516e));
+void animate(const View &v,float seconds) {
+  const auto *r=v.current();
+  if(v.page==Page::Home || (v.page==Page::Scene && r)) {
+    static const Reading idle={"","",NAN,NAN,NAN,NAN,NAN,NAN,NAN,NAN,0,0};
+    ::ocean::draw(frame,v.page==Page::Home?seaTop:40,
+                  v.page==Page::Home?seaBottom:220,seconds,r && r->id[0]?*r:idle,v.utc);
   }
 }
 } // namespace screen

@@ -3,6 +3,8 @@
 #include "../TouchCheck.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cassert>
+#include <vector>
 
 static uint16_t pixels[screen::height*screen::width];
 static void save(const char *name) {
@@ -16,49 +18,118 @@ static void save(const char *name) {
   }
   fclose(f);
 }
-
-int main(int argc, char **argv) {
-  if (argc != 4) return 1;
+int main(int argc,char **argv) {
+  if (argc<4) return 1;
   static buoy::Catalog catalog;
   static buoy::History history;
+  static Stations stations;
+  static extras::Result extra{};
+  using screen::Page;
   screen::View v{};
-  uint32_t now=strtoul(argv[3],nullptr,10);
-  for (int i=1;i<=2;++i) {
+  v.stations=&stations;
+  v.utc=strtoul(argv[3],nullptr,10);
+  for(int i=1;i<=2;++i) {
     FILE *f=fopen(argv[i],"r");
-    if (!f) return 2;
-    char s[1024];
-    while (fgets(s,sizeof s,f)) {
-      if (i==1) catalog.addLine(s);
-      else history.addLine(s,catalog,now);
+    if(!f) return 2;
+    char line[1024];
+    while(fgets(line,sizeof line,f)) {
+      if(i==1) catalog.addLine(line);
+      else history.addLine(line,catalog,v.utc);
     }
     fclose(f);
   }
   screen::begin(pixels);
-  screen::View offline{};
-  offline.wifi="Offline";
-  TouchCheck fallback{};
-  fallback.run(offline,pixels);
-  if (fallback.failures || fallback.live) return 3;
-  history.summarize(now,v.feed.data);
-  v.online=v.automatic=true;
-  v.feed.status="Updated";
   TouchCheck check{};
   check.run(v,pixels);
+  if(check.failures || check.live) return 3;
+  history.summarize(v.utc,v.feed.data,&stations);
+  auto &cams=stations.cameras;
+  assert(cams.update("<Placemark><name>41004</name></Placemark></kml>"));
+  assert(!cams.update("<Placemark><name>12345</name></Placemark>"));
+  assert(!cams.update("<Placemark><name>invalid</name></Placemark></kml>"));
+  assert(cams.count==1 && !strcmp(cams.ids[0],"41004"));
+  cams.count=0;
+  if (argc>=6) {
+    FILE *f=fopen(argv[5],"rb");
+    if(!f) return 7;
+    std::vector<char> kml(512*1024);
+    size_t n=fread(kml.data(),1,kml.size()-1,f);
+    kml[n]=0;
+    fclose(f);
+    if(!cams.update(kml.data())) return 8;
+    printf("Parsed %d camera stations\n",cams.count);
+  }
+  v.online=true;
+  v.wifi="Connected";
+  v.feed.status="Updated";
+  check.run(v,pixels);
   printf("Simulated GT911 input: %u checks, %u failures\n",check.checks,check.failures);
-  if (check.failures) return 4;
-  for (int i=0;i<buoy::Count;++i) {
+  if(check.failures) return 4;
+  std::vector<uint16_t> old(screen::cardPixels,100);
+  for (int dx=-480;dx<=480;dx+=12) {
+    for (auto &p:pixels) p=200;
+    screen::slide(old.data(),dx);
+    for(int y=0;y<272;++y) for(int x=0;x<480;++x) {
+      bool prior=y>=screen::cardTop && y<screen::seaTop &&
+                  (dx>=0? x<480-dx : x>=-dx);
+      assert(pixels[y*480+x]==(prior?100:200));
+    }
+  }
+  auto render=[&](Page page,const char *name){
+    v.page=page;
+    screen::draw(v);
+    screen::animate(v,2.5f);
+    save(name);
+  };
+  for(int i=0;i<buoy::Count;++i) {
     char name[32];
     v.metric=i;
-    screen::draw(v);
-    auto &r=v.feed.data.best[i];
-    screen::ocean(2.5f,r.wave,r.period);
     snprintf(name,sizeof name,"buoy-%d.ppm",i);
-    save(name);
+    render(Page::Home,name);
   }
-  v.detail=true;
   v.metric=0;
-  screen::draw(v);
-  save("detail.ppm");
+  strcpy(v.id,v.feed.data.best[0].id);
+  render(Page::Station,"detail.ppm");
+  render(Page::Scene,"scene.ppm");
+  render(Page::Menu,"menu.ppm");
+  render(Page::Settings,"settings.ppm");
+  render(Page::Top,"ranking.ppm");
+  render(Page::Map,"map.ppm");
+  if(v.selected()) {
+    v.map.lon=v.selected()->lon;
+    v.map.lat=v.selected()->lat;
+    v.map.changeZoom(4);
+    render(Page::Map,"zoom.ppm");
+    v.options.toggle(v.id);
+    render(Page::Saved,"saved.ppm");
+  }
+  if (argc>=5) {
+    FILE *f=fopen(argv[4],"rb");
+    if(!f) return 5;
+    std::vector<char> text(1536*1024);
+    size_t n=fread(text.data(),1,text.size()-1,f);
+    text[n]=0;
+    fclose(f);
+    if(!extras::parseHistory(text.data(),v.utc,extra.history)) return 6;
+    extra.status=extras::Status::Ready;
+    strcpy(extra.id,v.id);
+    v.extra=&extra;
+    render(Page::Trend,"trend.ppm");
+  }
   screen::setupPage("BuoyWatch-ABCD","84729316","Ready for setup");
   save("setup.ppm");
+  // Deterministic gestures through all pages, with no storage or networking.
+  Touch touch;
+  srand(42);
+  for(int i=0;i<2500;++i) {
+    int x=rand()%480,y=rand()%272;
+    uint8_t report[]={0x81,0,uint8_t(x),uint8_t(x>>8),uint8_t(y),uint8_t(y>>8)};
+    touch.update(report,i*500,v,false);
+    report[0]=0x80;
+    touch.update(report,i*500+150,v,false);
+    assert(v.options.valid() && v.metric>=0 && v.metric<6 && v.graph>=0 && v.graph<4);
+    screen::draw(v);
+    screen::animate(v,i*.08f);
+  }
+  puts("2500 simulated taps and redraws passed");
 }

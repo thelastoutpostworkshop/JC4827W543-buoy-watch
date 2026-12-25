@@ -1,9 +1,14 @@
 #pragma once
 #include "Touch.h"
+#include <new>
+#ifdef ARDUINO
+#include <Arduino.h>
+#endif
 
 // Exercise the real report decoder and RGB565 renderer without altering the
 // user's current view, changing network credentials or cancelling setup.
 struct TouchCheck {
+  using Page = screen::Page;
   Touch input;
   screen::View v;
   uint32_t now = 500;
@@ -31,24 +36,94 @@ struct TouchCheck {
     send(0x80);
   }
   void run(const screen::View &current, uint16_t *scratch) {
+    checks=failures=0;
+    input=Touch{};
+    now=500;
     v=current;
-    v.detail=false;
-    v.automatic=true;
+    v.page=Page::Home;
+    v.options=Options{};
+    v.extra=nullptr;
+    v.offset=0;
+    v.id[0]=0;
     v.metric=buoy::Rising;
     auto &sample=v.feed.data.best[buoy::Waves];
     live=sample.id[0]!=0;
+    if (!scratch) { expect(false); return; }
     if (!live) {
-      // A synthetic view is used only in this test, never on the panel.
-      v.feed.data.reporting=1;
       sample={"TEST","Touch fixture",21,-156,2,12,6,1010,24,0,1700000000,1700000000};
     }
+    // Use the live directory whenever it can exercise both pages and cameras.
+    // Otherwise build a small data set in external memory, retaining the real
+    // wave winner if one was available. All test actions are intercepted.
+    Stations *fixture=nullptr;
+    if (!v.stations || !v.stations->find(sample.id) ||
+        v.stations->top[buoy::Waves][9]<0 || !v.stations->cameras.count) {
+      fixture=makeFixture(sample);
+      if (!fixture) { expect(false); return; }
+      v.stations=fixture;
+      v.feed.data.reporting=fixture->count;
+    }
+    v.online=true;
+    v.feed.status="Updated";
     screen::begin(scratch);
+    home(scratch);
+    details();
+    map();
+    lists();
+    settings();
+    invalid();
+    v.stations=nullptr;
+    if (fixture) {
+      fixture->~Stations();
+      free(fixture);
+    }
+  }
+
+private:
+  static Stations *makeFixture(const buoy::Reading &sample) {
+#ifdef ARDUINO
+    void *raw=ps_malloc(sizeof(Stations));
+#else
+    void *raw=malloc(sizeof(Stations));
+#endif
+    if (!raw) return nullptr;
+    auto *s=new(raw) Stations;
+    // Nine test IDs plus the sample, kept in ID order for binary lookup.
+    for (int i=0;i<9;++i) {
+      auto &r=s->rows[i];
+      r=sample;
+      strcpy(r.id,"MOCK0");
+      r.id[4]+=i;
+      if (!strcmp(r.id,sample.id)) r.id[5]='X';
+      r.lon=-160.f+35.f*i;
+      r.lat=30.f;
+      r.wave=sample.wave*(9-i)*0.1f;
+    }
+    int slot=9;
+    while (slot && strcmp(sample.id,s->rows[slot-1].id)<0) {
+      s->rows[slot]=s->rows[slot-1];
+      --slot;
+    }
+    s->rows[slot]=sample;
+    s->count=10;
+    s->top[buoy::Waves][0]=slot;
+    for (int i=0;i<9;++i) s->top[buoy::Waves][i+1]=i<slot?i:i+1;
+    s->cameras.count=1;
+    strcpy(s->cameras.ids[0],sample.id);
+    return s;
+  }
+
+  void back(Page destination) {
+    expect(tap(40,20)==Touch::Repaint && v.page==destination);
+  }
+  void home(uint16_t *scratch) {
     for (int i=0; i<buoy::Count; ++i) {
-      expect(tap(40+80*i,246)==Touch::Repaint && v.metric==i && !v.detail);
+      expect(tap(40+80*i,246)==Touch::Repaint && v.metric==i && v.page==Page::Home);
       screen::draw(v);
       for (int j=0;j<buoy::Count;++j) {
         int x=40+80*j;
-        bool highlighted=scratch[screen::seaBottom*480+x]!=scratch[(screen::seaBottom+4)*480+x];
+        bool highlighted=scratch[screen::seaBottom*screen::width+x]!=
+                         scratch[(screen::seaBottom+4)*screen::width+x];
         expect(highlighted==(i==j));
       }
     }
@@ -56,24 +131,104 @@ struct TouchCheck {
     expect(v.metric==buoy::Waves);
     swipe(80,345);
     expect(v.metric==buoy::Rising);
-    tap(40,244);
-    screen::draw(v);
-    const auto mapPixel=scratch[42*480+244];
-    expect(tap(320,91)==Touch::Repaint && v.detail);
-    screen::draw(v);
-    expect(scratch[42*480+244]!=mapPixel);
-    tap(430,20);
-    expect(!v.detail && v.automatic);
-    tap(430,20);
-    expect(!v.automatic);
-    tap(430,20);
-    expect(v.automatic);
+    expect(tap(40,244)==Touch::Repaint && v.metric==buoy::Waves);
+    expect(tap(430,20)==Touch::Save && !v.options.automatic);
+    expect(tap(430,20)==Touch::Save && v.options.automatic);
+    expect(tap(320,91)==Touch::Repaint && v.page==Page::Map && v.selected());
+    back(Page::Menu);
+    back(Page::Home);
+  }
+  void details() {
+    expect(tap(170,90)==Touch::Repaint && v.page==Page::Station && v.selected());
+    expect(tap(60,244)==Touch::Repaint && v.page==Page::Scene);
+    back(Page::Station);
+    expect(tap(180,244)==Touch::Load && v.page==Page::Trend && v.graph==0);
+    for (int i=0;i<4;++i)
+      expect(tap(i*120+60,250)==Touch::Repaint && v.graph==i);
+    swipe(345,80);
+    expect(v.graph==0);
+    expect(tap(435,20)==Touch::Load && v.page==Page::Trend);
+    back(Page::Station);
+    expect(tap(420,244)==Touch::Load && v.page==Page::Photo);
+    expect(tap(435,20)==Touch::Load && v.page==Page::Photo);
+    back(Page::Station);
+    back(Page::Home);
+    expect(tap(240,180)==Touch::Repaint && v.page==Page::Scene);
+    expect(tap(240,248)==Touch::Repaint && v.page==Page::Station);
+    back(Page::Home);
+  }
+  void map() {
+    expect(tap(65,20)==Touch::Repaint && v.page==Page::Menu);
+    expect(tap(110,80)==Touch::Repaint && v.page==Page::Map && !v.selected());
+    expect(tap(450,250)==Touch::Repaint && v.map.zoom==1);
+    send(0x81,180,110);
+    expect(send(0x81,232,132)==Touch::Repaint && v.map.lon<0 && v.map.lat>0);
+    expect(send(0x80)==Touch::Repaint && !v.selected());
+    expect(tap(30,250)==Touch::Repaint && v.map.zoom==0);
+    expect(tap(420,20)==Touch::Repaint && v.map.lon==0 && v.map.lat==0);
+    const auto &r=v.feed.data.best[buoy::Waves];
+    int x=0,y=0;
+    expect(v.map.project(r.lat,r.lon,x,y));
+    // Nearby or coincident buoys may share the winner's pixel.
+    expect(tap(x,y)==Touch::Repaint && v.selected());
+    expect(tap(220,250)==Touch::Repaint && v.page==Page::Station && v.selected());
+    back(Page::Map);
+    back(Page::Menu);
+  }
+  void lists() {
+    expect(tap(360,80)==Touch::Repaint && v.page==Page::Top && v.listSize()==10);
+    expect(tap(428,20)==Touch::Repaint && v.metric==buoy::Wind);
+    swipe(80,345);
+    expect(v.metric==buoy::Waves && v.offset==0);
+    expect(tap(345,248)==Touch::Repaint && v.offset==5);
+    expect(tap(345,248)==Touch::Repaint && v.offset==5);
+    const char *sixth=v.listId(5);
+    expect(tap(200,58)==Touch::Repaint && v.page==Page::Station &&
+           sixth && !strcmp(v.id,sixth) && v.selected());
+    expect(tap(420,20)==Touch::Save && v.options.slot(v.id)==0);
+    back(Page::Top);
+    expect(tap(100,248)==Touch::Repaint && v.offset==0);
+    back(Page::Menu);
+    expect(tap(105,155)==Touch::Repaint && v.page==Page::Saved && v.listSize()==1);
+    expect(tap(200,58)==Touch::Repaint && v.page==Page::Station && sixth && !strcmp(v.id,sixth));
+    expect(tap(420,20)==Touch::Save && v.options.slot(v.id)==-1);
+    back(Page::Saved);
+    expect(!v.listSize() && tap(200,58)==Touch::Repaint && v.page==Page::Saved);
+    // Removing the only station on page two should return to page one.
+    for(int i=0;i<6;++i) v.options.toggle(v.stations->rows[i].id);
+    expect(tap(350,250)==Touch::Repaint && v.offset==5);
+    expect(tap(180,60)==Touch::Repaint && v.page==Page::Station);
+    expect(tap(420,20)==Touch::Save && v.options.count==5);
+    back(Page::Saved);
+    expect(v.offset==0 && v.listId(0));
+    v.options=Options{};
+    back(Page::Menu);
+    expect(tap(360,155)==Touch::Repaint && v.page==Page::Cams);
+    const char *camera=v.listId(0);
+    expect(tap(200,58)==Touch::Load && v.page==Page::Photo && camera && !strcmp(v.id,camera));
+    back(Page::Cams);
+    back(Page::Menu);
+  }
+  void settings() {
+    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings);
+    const auto &o=v.options;
+    expect(tap(420,60)==Touch::Save && o.units==1);
+    expect(tap(420,108)==Touch::Save && o.brightness==4);
+    expect(tap(150,108)==Touch::Save && o.brightness==3);
+    expect(tap(420,156)==Touch::Save && o.refreshMinutes()==10);
+    expect(tap(420,204)==Touch::Save && o.rotateSeconds()==60);
+    expect(tap(420,250)==Touch::Setup && v.page==Page::Settings);
+    back(Page::Menu);
+    expect(tap(360,235)==Touch::Repaint && v.page==Page::Home);
+  }
+  void invalid() {
     send(0x81,75,20);
     now+=1300;
     expect(send(0x80)==Touch::Setup);
     expect(tap(95,240,true)==Touch::None);
     expect(tap(409,240,true)==Touch::Setup);
     expect(tap(480,240)==Touch::None && v.metric==buoy::Waves);
+    expect(tap(240,272)==Touch::None && v.metric==buoy::Waves);
     send(0x81,125,230);
     send(0x82);
     expect(send(0x80)==Touch::None && v.metric==buoy::Waves);
