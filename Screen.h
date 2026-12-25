@@ -5,6 +5,8 @@
 #include "Extras.h"
 #include "StationTools.h"
 #include "WatchData.h"
+#include "Globe.h"
+#include "Daily.h"
 
 namespace screen {
 constexpr int width = 480, height = 272, seaTop = 139, seaBottom = 217;
@@ -15,7 +17,8 @@ constexpr int gearLeft=432, settingsLeft=158, settingsRight=464, settingRowHeigh
 inline int settingRow(int y) { return y>=seaBottom?4:(y-40)*4/(seaBottom-40); }
 enum class Page { Home, Menu, Map, Top, Saved, Cams, Settings, Station, Scene, Trend, Photo,
   Search,Nearby,Location,Compare,Compass,StormWatch,Cyclones,StormDetail,Alerts,Events,Records,
-  MoreSettings,Device,Network,ColorTest,TouchTest,About,Intro };
+  MoreSettings,Device,Network,ColorTest,TouchTest,About,Intro,
+  Cinema,Globe,Daily,Web,AlertSound };
 enum class SettingsTab { General, Display, Time, Sound };
 constexpr uint32_t introDuration=3800;
 
@@ -50,6 +53,15 @@ struct View {
   }
   buoy::Area area{};
   const buoy::Logbook *log=nullptr;
+  const buoy::Daily *daily=nullptr;
+  buoy::Globe globe{};
+  bool overlays=true;
+  Page soundOrigin=Page::Settings;
+  int cue=0;
+  char dashboardUrl[36]{};
+  const uint8_t *qr=nullptr;
+  int qrSize=0;
+  bool webError=false;
   uint32_t animMs=0,heap=0,psram=0,touchErrors=0;
   int rssi=0,moreTab=0,mapMetric=0,favorite=0,slideIndex=0,color=0;
   int tx=-1,ty=-1,target=0,miss=0;
@@ -115,7 +127,7 @@ struct View {
     return stations && id[0] ? stations->find(id) : nullptr;
   }
   const buoy::Reading *current() const {
-    if(page!=Page::Home) return selected();
+    if(page!=Page::Home && page!=Page::Cinema) return selected();
     if(options.pinned[0]) return stations?stations->find(options.pinned):nullptr;
     if(favorites()) return stations?stations->find(options.saved[favorite%options.count]):nullptr;
     return leader(metric);
@@ -141,6 +153,7 @@ struct View {
 void begin(uint16_t *pixels);
 void clockLabel(char *out,uint32_t utc,const Options &o);
 bool dimmed(uint32_t utc,const Options &o);
+int localHour(uint32_t utc,const Options &o);
 void draw(const View &v);
 void slide(const uint16_t *previous, int distance);
 void animate(const View &v, float seconds);

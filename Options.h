@@ -25,7 +25,7 @@ constexpr int zoneCount=sizeof(clockZones)/sizeof(clockZones[0]);
 
 // Store station IDs, never their changing rank or position within the feed.
 struct Options {
-  uint8_t version=6, units=0, brightness=3, refresh=0, rotation=2, count=0, automatic=1;
+  uint8_t version=7, units=0, brightness=3, refresh=0, rotation=2, count=0, automatic=1;
   char saved[10][12]{};
   // Older records end before windMode (v1), useUTC (v2) or hour12 (v3).
   uint8_t windMode=0, startMetric=buoy::Waves, reducedMotion=0;
@@ -36,6 +36,7 @@ struct Options {
   uint8_t levels[4]{};
   float homeLat=0,homeLon=0;
   uint8_t volume=3, intro=1, reserved[2]{};
+  uint8_t audible=0, quietStart=22, quietEnd=7, web=1;
 
   unsigned sleepSeconds() const {
     constexpr unsigned delays[]={0,30,60,300,600,1800};
@@ -57,16 +58,18 @@ struct Options {
     static_assert(offsetof(Options,hour12)==132,"Unexpected v3 layout");
     static_assert(offsetof(Options,region)==133,"Unexpected v4 layout");
     static_assert(offsetof(Options,volume)==164,"Unexpected v5 layout");
+    static_assert(offsetof(Options,audible)==168,"Unexpected v6 layout");
     if (!bytes || !size) return false;
     if (!(bytes[0]==1 && size==offsetof(Options,windMode)) &&
         !(bytes[0]==2 && size==offsetof(Options,useUTC)) &&
         !(bytes[0]==3 && size==offsetof(Options,hour12)) &&
         !(bytes[0]==4 && size==offsetof(Options,region)) &&
         !(bytes[0]==5 && size==offsetof(Options,volume)) &&
-        !(bytes[0]==6 && size==sizeof(Options))) return false;
+        !(bytes[0]==6 && size==offsetof(Options,audible)) &&
+        !(bytes[0]==7 && size==sizeof(Options))) return false;
     Options candidate;
     memcpy(&candidate,bytes,size);
-    candidate.version=6;
+    candidate.version=7;
     if (!candidate.valid()) return false;
     *this=candidate;
     return true;
@@ -102,7 +105,8 @@ struct Options {
     return secs[rotation];
   }
   bool valid() const {
-    if (version!=6 || volume>10 || intro>1 || units>1 || brightness>4 || refresh>4 || rotation>4 || automatic>1 ||
+    if (version!=7 || audible>1 || quietStart>24 || quietEnd>23 || web>1 ||
+        volume>10 || intro>1 || units>1 || brightness>4 || refresh>4 || rotation>4 || automatic>1 ||
         count>10 || windMode>2 || startMetric>=buoy::Count || reducedMotion>1 ||
         useUTC>1 || zone>=zoneCount || hour12>1 || region>=8 || rotateSaved>1 ||
         theme>3 || dimStart>24 || dimEnd>23 || sleep>5 || homeSet>1 ||

@@ -1,5 +1,6 @@
 // Standalone C++11 test. Uses the same headers as the firmware without Arduino.
 #include "../Screen.h"
+#include "../AlertAudio.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -258,6 +259,9 @@ void favorites() {
 }
 
 void preferences() {
+  Options defaults;
+  assert(defaults.valid() && defaults.version==7 && defaults.web && !defaults.audible);
+  assert(defaults.volume==3 && defaults.intro && defaults.quietStart==22 && defaults.quietEnd==7);
   // Construct the historical v4 byte layout independently of Options.
   uint8_t v4[133]={4,1,4,3,2,2,0};
   memcpy(v4+7,"A1",3);
@@ -266,7 +270,7 @@ void preferences() {
   v4[130]=1; v4[131]=8; v4[132]=1;
   Options o;
   o.region=3; o.levels[0]=2; o.homeSet=1;
-  assert(o.restore(v4,sizeof(v4)) && o.valid() && o.version==6);
+  assert(o.restore(v4,sizeof(v4)) && o.valid() && o.version==7);
   assert(o.units && o.brightness==4 && o.refreshMinutes()==30 && !o.automatic);
   assert(o.slot("A1")==0 && o.slot("B2")==1 && o.windMode==2);
   assert(o.startMetric==Warm && o.reducedMotion && o.useUTC && o.zone==8 && o.hour12);
@@ -292,9 +296,33 @@ void preferences() {
   loaded.volume=0;loaded.intro=0;
   assert(loaded.restore(v5,sizeof(v5)) && !strcmp(loaded.pinned,"A1") && loaded.theme==3 &&
          loaded.homeLon==180 && loaded.volume==3 && loaded.intro==1);
+  // The two spare bytes at the end of the old record must not populate
+  // the new alert or web controls. Keep the user's volume and intro choice.
+  uint8_t v6[168];
+  memcpy(v6,v5,sizeof(v5)); v6[0]=6;
+  v6[164]=8; v6[165]=0; v6[166]=0; v6[167]=0;
+  loaded.audible=1; loaded.quietStart=24; loaded.quietEnd=0; loaded.web=0;
+  assert(loaded.restore(v6,sizeof(v6)) && loaded.valid() && loaded.version==7);
+  assert(!strcmp(loaded.pinned,"A1") && loaded.homeLon==180 && loaded.levels[3]==43);
+  assert(loaded.volume==8 && !loaded.intro && !loaded.audible && loaded.web);
+  assert(loaded.quietStart==22 && loaded.quietEnd==7);
+  assert(!loaded.restore(v6,sizeof(v6)-1));
+  v6[164]=11;
+  assert(!loaded.restore(v6,sizeof(v6)) && loaded.volume==8);
+  v6[164]=8; v6[0]=7;
+  assert(!loaded.restore(v6,sizeof(v6)));
   o.volume=0;o.intro=0;
   assert(load(o) && !loaded.volume && !loaded.intro);
+  o.audible=1; o.quietStart=24; o.quietEnd=23; o.web=0;
+  assert(load(o) && loaded.audible && loaded.quietStart==24 && loaded.quietEnd==23 && !loaded.web);
   Options bad=o;
+  bad.version=6;assert(!load(bad));
+  bad=o;bad.version=8;assert(!load(bad));
+  bad=o;bad.audible=2;assert(!load(bad));
+  bad=o;bad.quietStart=25;assert(!load(bad));
+  bad=o;bad.quietEnd=24;assert(!load(bad));
+  bad=o;bad.web=2;assert(!load(bad));
+  bad=o;
   bad.volume=11;assert(!load(bad));
   bad=o;bad.intro=2;assert(!load(bad));
   bad=o;bad.pinned[0]='!';
@@ -311,6 +339,21 @@ void preferences() {
   bad=o; bad.sleep=6; assert(!load(bad));
   for(int i=0;i<4;++i) { bad=o; ++bad.levels[i]; assert(!load(bad)); }
   assert(loaded.valid() && loaded.sleep==5 && !strcmp(loaded.pinned,"A1"));
+  assert(loaded.audible && !loaded.web && loaded.quietStart==24 && loaded.quietEnd==23);
+}
+
+void quietHours() {
+  Options o;
+  for (int hour=0;hour<24;++hour)
+    assert(AlertAudio::quiet(o,hour)==(hour>=22 || hour<7));
+  o.quietStart=9; o.quietEnd=18;
+  for (int hour=0;hour<24;++hour)
+    assert(AlertAudio::quiet(o,hour)==(hour>=9 && hour<18));
+  o.quietStart=o.quietEnd;
+  for (int hour=0;hour<24;++hour) assert(AlertAudio::quiet(o,hour));
+  o.quietStart=24;
+  for (int hour=0;hour<24;++hour) assert(!AlertAudio::quiet(o,hour));
+  assert(AlertAudio::quiet(o,-1) && AlertAudio::quiet(o,24));
 }
 } // namespace
 
@@ -321,5 +364,6 @@ int main() {
   alerts();
   favorites();
   preferences();
-  puts("Regions, rankings, signals, alerts, records, pins, v4/v5 migration and audio settings passed");
+  quietHours();
+  puts("Regions, rankings, signals, alerts, records, pins, v4/v5/v6 migration, v7 settings and quiet hours passed");
 }

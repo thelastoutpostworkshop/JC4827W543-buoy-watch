@@ -1,6 +1,7 @@
 // Render the firmware's exact RGB565 framebuffer using saved NOAA inputs.
 #include "../Screen.h"
 #include "../TouchCheck.h"
+#include "../AlertAudio.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cassert>
@@ -111,6 +112,27 @@ static void checkClock() {
   check("2026 11 01 00 00 ","12:00 AM UTC");
   check("2026 11 01 12 00 ","12:00 PM UTC");
   check("2026 11 01 23 59 ","11:59 PM UTC");
+  // Audible quiet hours always follow the chosen local zone, even while
+  // the display shows UTC or uses a twelve-hour clock.
+  auto local=[&](const char *date,int hour,bool quiet) {
+    int result=screen::localHour(buoy::detail::utc(date),o);
+    assert(result==hour && AlertAudio::quiet(o,result)==quiet);
+  };
+  o.zone=0;
+  local("",-1,true);
+  local("2026 12 25 02 59 ",21,false);
+  local("2026 12 25 03 00 ",22,true);
+  local("2026 12 25 11 59 ",6,true);
+  local("2026 12 25 12 00 ",7,false);
+  local("2026 03 08 06 59 ",1,true);
+  local("2026 03 08 07 00 ",3,true);
+  local("2026 11 01 05 30 ",1,true);
+  local("2026 11 01 06 30 ",1,true);
+  o.zone=8;
+  local("2026 07 01 09 29 ",6,true);
+  local("2026 07 01 09 30 ",7,false);
+  o.zone=6;
+  local("2026 07 01 14 00 ",7,false);
   puts("Local clock, UTC, DST boundaries, midnight and half-hour zones passed");
 }
 static void save(const char *name) {
@@ -151,6 +173,13 @@ int main(int argc,char **argv) {
   check.run(v,pixels);
   if(check.failures || check.live) return 3;
   history.summarize(v.utc,v.feed.data,&stations);
+  // Use the same single capture for the daily report, globe, cinema and
+  // dashboard. No invented history is added to the daily report.
+  static buoy::Daily daily;
+  v.feed.fetched=v.utc;
+  daily.observe(stations,v.feed,buoy::Logbook{},v.utc);
+  v.daily=&daily;
+  v.reindex();
   auto &cams=stations.cameras;
   assert(cams.update("<Placemark><name>41004</name></Placemark></kml>"));
   assert(!cams.update("<Placemark><name>12345</name></Placemark>"));
@@ -197,8 +226,25 @@ int main(int argc,char **argv) {
   }
   v.metric=0;
   strcpy(v.id,v.feed.data.best[0].id);
-  v.feed.fetched=v.utc;
-  v.reindex();
+  render(Page::Daily,"daily.ppm");
+  v.globe.advance(1000);
+  v.globe.advance(1100);
+  render(Page::Globe,"globe.ppm");
+  v.overlays=true;
+  v.animMs=2500;
+  render(Page::Cinema,"cinema.ppm");
+  v.overlays=false;
+  render(Page::Cinema,"cinema-clear.ppm");
+  v.overlays=true;
+  v.animMs=0;
+  render(Page::AlertSound,"sounds.ppm");
+  // A preview of the connecting state needs neither an address nor a QR.
+  v.online=false;
+  v.wifi="Connecting...";
+  v.dashboardUrl[0]=0; v.qr=nullptr; v.qrSize=0;
+  render(Page::Web,"web.ppm");
+  v.online=true;
+  v.wifi="Connected";
   render(Page::Menu,"explore.ppm");
   v.menuMore=true;
   render(Page::Menu,"tools.ppm");

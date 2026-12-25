@@ -13,6 +13,7 @@ struct TouchCheck {
   Touch input;
   screen::View v;
   uint32_t now = 500;
+  uint32_t globeRenderUs=0;
   unsigned checks = 0, failures = 0;
   bool live = false;
 
@@ -39,6 +40,7 @@ struct TouchCheck {
   }
   void run(const screen::View &current, uint16_t *scratch) {
     checks=failures=0;
+    globeRenderUs=0;
     input=Touch{};
     now=500;
     v=current;
@@ -79,6 +81,7 @@ struct TouchCheck {
     settings();
     invalid();
     sound();
+    shortcuts(scratch);
     extensions();
     v.stations=nullptr;
     if (fixture) {
@@ -266,7 +269,7 @@ private:
   void settings() {
     v.options=Options{};
     const auto &o=v.options;
-    expect(tap(110,235)==Touch::Repaint && v.page==Page::Settings && v.settingsTab==Tab::General);
+    expect(tap(110,186)==Touch::Repaint && v.page==Page::Settings && v.settingsTab==Tab::General);
     expect(tap(390,62)==Touch::Save && o.units==1);
     expect(tap(390,62)==Touch::Repaint && o.units==1);
     expect(tap(235,62)==Touch::Save && o.units==0);
@@ -324,7 +327,11 @@ private:
     v.animMs=v.introStart+1200;screen::draw(v);
     expect(send(0x81,40,20)==Touch::Silence && v.page==Page::Settings);
     expect(send(0x80)==Touch::None && v.page==Page::Settings);
-    expect(tap(230,194)==Touch::Repaint && v.page==Page::About);
+    expect(tap(120,194)==Touch::Repaint && v.page==Page::AlertSound);
+    alertSounds();
+    back(Page::Settings);
+    expect(v.settingsTab==Tab::Sound);
+    expect(tap(340,194)==Touch::Repaint && v.page==Page::About);
     expect(tap(425,20)==Touch::Replay && v.page==Page::Intro);
     expect(!v.finishIntro(v.introStart+screen::introDuration-1));
     expect(v.finishIntro(v.introStart+screen::introDuration) && v.page==Page::About);
@@ -333,6 +340,130 @@ private:
     back(Page::Home);
     v.startIntro(0xffffff00U);
     expect(v.finishIntro(0xffffff00U+screen::introDuration) && v.page==Page::Home);
+  }
+  void alertSounds() {
+    const auto &o=v.options;
+    expect(!o.audible && o.quietStart==22 && o.quietEnd==7);
+    expect(tap(210,62)==Touch::Save && o.audible);
+    expect(tap(210,62)==Touch::Repaint && o.audible);
+    expect(tap(420,106)==Touch::Save && o.quietStart==23);
+    expect(tap(420,106)==Touch::Save && o.quietStart==24);
+    expect(tap(420,106)==Touch::Save && !o.quietStart);
+    expect(tap(190,106)==Touch::Save && o.quietStart==24);
+    expect(tap(190,150)==Touch::Save && o.quietEnd==6);
+    v.cue=0;
+    for(int i=0;i<5;++i) {
+      screen::draw(v);
+      expect(tap(240,245)==Touch::TestAlert && v.cue==i);
+      expect(tap(432,194)==Touch::Repaint && v.cue==(i+1)%5);
+    }
+    v.playing=true;
+    expect(tap(240,245)==Touch::Silence);
+    v.playing=false;
+    v.speakerReady=false;
+    expect(tap(240,245)==Touch::Repaint);
+    v.speakerReady=true;
+    expect(tap(395,62)==Touch::Save && !o.audible);
+  }
+  void shortcuts(const uint16_t *scratch) {
+    v.options=Options{};
+    v.metric=buoy::Waves;
+    expect(tap(40,20)==Touch::Repaint && v.page==Page::Menu && !v.menuMore);
+    expect(tap(60,245)==Touch::Repaint && v.page==Page::Cinema && v.overlays);
+    screen::draw(v);
+    expect(tap(200,140)==Touch::Repaint && !v.overlays);
+    screen::draw(v);
+    expect(tap(40,20)==Touch::Repaint && v.page==Page::Cinema && v.overlays);
+    expect(tap(422,20)==Touch::Save && !v.options.automatic);
+    expect(tap(422,20)==Touch::Save && v.options.automatic);
+    swipe(345,80);
+    expect(v.metric==buoy::Wind && v.overlays);
+    swipe(80,345);
+    expect(v.metric==buoy::Waves && v.current() && v.current()->id[0]);
+    back(Page::Menu);
+
+    expect(tap(180,245)==Touch::Repaint && v.page==Page::Globe && !v.globe.paused);
+    screen::draw(v); // Warm up projection tables before timing the next frame.
+    v.globe.advance(now);
+    v.globe.advance(now+100);
+#ifdef ARDUINO
+    const uint32_t started=micros();
+#endif
+    screen::draw(v);
+#ifdef ARDUINO
+    globeRenderUs=micros()-started;
+#endif
+    expect(tap(425,20)==Touch::Repaint && v.globe.paused);
+    expect(tap(425,20)==Touch::Repaint && !v.globe.paused);
+    float lon=v.globe.lon;
+    send(0x81,80,140);
+    expect(send(0x81,142,140)==Touch::Repaint && v.globe.paused && v.globe.lon!=lon);
+    expect(send(0x80)==Touch::Repaint && v.page==Page::Globe);
+    const auto &wave=v.feed.data.best[buoy::Waves];
+    v.globe.lon=wave.lon;
+    int x=0,y=0;
+    expect(v.globe.project(wave,x,y));
+    screen::draw(v);
+    expect(tap(x,y)==Touch::Repaint && v.page==Page::Station && v.id[0]);
+    back(Page::Globe);
+    expect(tap(370,57)==Touch::Repaint && v.page==Page::Station && !strcmp(v.id,wave.id));
+    back(Page::Globe);
+    back(Page::Menu);
+
+    expect(tap(300,245)==Touch::Repaint && v.page==Page::Daily);
+    daily();
+    back(Page::Menu);
+    expect(tap(420,245)==Touch::Repaint && v.page==Page::Web && v.options.web);
+    screen::draw(v);
+    if(v.dashboardUrl[0]) {
+      // Compare every module of the board-generated code in the real
+      // framebuffer, including four white modules around all four edges.
+      bool matches=v.qr && v.qrSize>=21 && v.qrSize<=37;
+      if(matches) {
+        int side=v.qrSize+8,k=166/side;
+        int left=378-side*k/2,top=128-side*k/2;
+        for(int j=0;j<side;++j) for(int i=0;i<side;++i) {
+          bool dark=i>=4 && i<side-4 && j>=4 && j<side-4 && v.qr[(j-4)*v.qrSize+i-4];
+          if(scratch[(top+j*k+k/2)*480+left+i*k+k/2]!=(dark?0:0xffff)) matches=false;
+        }
+      }
+      expect(matches);
+    }
+    expect(tap(380,245)==Touch::Save && !v.options.web);
+    expect(tap(380,245)==Touch::Repaint && !v.options.web);
+    screen::draw(v);
+    expect(tap(204,245)==Touch::Save && v.options.web);
+    back(Page::Menu);
+    back(Page::Home);
+  }
+  void daily() {
+    // Daily is too large for the task stack. Use a private PSRAM fixture if
+    // the device has not collected a daily observation yet.
+    auto *original=v.daily;
+    buoy::Daily *fixture=nullptr;
+    if(!original || !original->stationAt(90)) {
+#ifdef ARDUINO
+      void *raw=ps_malloc(sizeof(buoy::Daily));
+#else
+      void *raw=malloc(sizeof(buoy::Daily));
+#endif
+      if(!raw) {expect(false);return;}
+      fixture=new(raw) buoy::Daily;
+      fixture->report.rows[0].assign(v.feed.data.best[buoy::Waves],buoy::Waves,0);
+      fixture->report.first=fixture->report.last=fixture->report.rows[0].time;
+      fixture->report.updates=1;
+      v.daily=fixture;
+    }
+    screen::draw(v);
+    expect(tap(195,55)==Touch::Repaint && v.page==Page::Daily);
+    expect(tap(195,90)==Touch::Repaint && v.page==Page::Station &&
+           !strcmp(v.id,v.daily->stationAt(90)));
+    back(Page::Daily);
+    v.daily=original;
+    if(fixture) {
+      fixture->~Daily();
+      free(fixture);
+    }
   }
   void extensions() {
     v.options=Options{};
@@ -344,6 +475,8 @@ private:
     expect(tap(430,62)==Touch::Save && v.options.region==1);
     expect(tap(184,62)==Touch::Save && !v.options.region);
     expect(tap(350,195)==Touch::Repaint && v.page==Page::Alerts);
+    expect(tap(240,245)==Touch::Repaint && v.page==Page::AlertSound);
+    back(Page::Alerts);
     for(int i=0;i<4;++i) {
       expect(tap(433,62+i*44)==Touch::Save && v.options.levels[i]==1);
       expect(tap(183,62+i*44)==Touch::Save && !v.options.levels[i]);
@@ -380,7 +513,7 @@ private:
     }
     back(Page::Settings);back(Page::Home);
     expect(tap(40,20)==Touch::Repaint && v.page==Page::Menu);
-    expect(tap(360,235)==Touch::Repaint && v.menuMore);
+    expect(tap(360,186)==Touch::Repaint && v.menuMore);
     expect(tap(120,80)==Touch::Repaint && v.page==Page::Search);
     expect(tap(168,132)==Touch::Repaint && !strcmp(v.tools.search.term,"4"));
     expect(tap(430,20)==Touch::Repaint && !v.tools.search.term[0]);

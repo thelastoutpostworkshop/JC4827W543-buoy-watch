@@ -18,10 +18,10 @@ struct TouchSession {
 
   void finish(const screen::View &ui,bool detected) {
     bool pass=test.checks && !test.failures;
-    Serial.printf(R"({"amw":1,"id":"%s","status":"%s","metrics":{"checks":%u,"failures":%u,"live_wave":%s,"gt911_detected":%s,"buoys":%d,"cameras":%d,"panorama_width":%d,"history_points":%d}})" "\n",
+    Serial.printf(R"({"amw":1,"id":"%s","status":"%s","metrics":{"checks":%u,"failures":%u,"live_wave":%s,"gt911_detected":%s,"buoys":%d,"cameras":%d,"panorama_width":%d,"history_points":%d,"globe_render_us":%lu}})" "\n",
                   requestId,pass?"passed":"failed",test.checks,test.failures,
                   test.live?"true":"false",detected?"true":"false",ui.feed.data.reporting,
-                  ui.stations->cameras.count,panorama,points);
+                  ui.stations->cameras.count,panorama,points,(unsigned long)test.globeRenderUs);
     free(scratch);
     scratch=nullptr;
     online=false;

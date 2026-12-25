@@ -1,5 +1,7 @@
 #include "Watch.h"
 #include "Speaker.h"
+#include "AlertAudio.h"
+#include "Dashboard.h"
 #include "Screen.h"
 #include "WifiSetup.h"
 #include "Touch.h"
@@ -37,9 +39,11 @@ std::atomic<unsigned> touchErrors{0}, longestPoll{0};
 uint32_t longestLoop, lastLoop, longestRender;
 
 buoy::Logbook logbook;
+buoy::Daily *daily;
+AlertAudio alertAudio;
 uint32_t activity,logChanged,photoStarted;
 bool saveLog;
-char build[28]="0.4-dev ";
+char build[28]="0.5-dev ";
 
 void updateLight() {
   static int last=-1;
@@ -67,12 +71,16 @@ void applySettings(bool save) {
   const auto &o=ui.options;
   updateLight();
   setCacheFavorites(o.saved,o.count,o.pinned);
-  if(save) evaluate();
+  if(save) {
+    evaluate();
+    alertAudio.sync(logbook);
+    companion::changed();
+  }
   setRefreshMinutes(o.refreshMinutes());
   if (save) {
     Preferences store;
     ui.savingError=!store.begin("buoywatch",false) ||
-      store.putBytes("settings-v6",&o,sizeof(o))!=sizeof(o);
+      store.putBytes("settings-v7",&o,sizeof(o))!=sizeof(o);
     if(ui.savingError) Serial.println("[Settings] write failed");
   }
 }
@@ -149,7 +157,8 @@ void handleSample(const Sample &sample) {
   }
   if (result == Touch::None) return;
   if(result==Touch::Replay || result==Touch::TestSound) speaker::play(ui.options.volume);
-  else if(result==Touch::Silence || (testing && (ui.page!=prior ||
+  else if(result==Touch::TestAlert) speaker::alert(1U<<ui.cue,ui.options.volume);
+  else if((prior==screen::Page::AlertSound && prior!=ui.page) || result==Touch::Silence || (testing && (ui.page!=prior ||
           ui.settingsTab!=screen::SettingsTab::Sound || oldVolume!=ui.options.volume)))
     speaker::stop();
   if (result == Touch::Setup) net::requestSetup();
@@ -159,7 +168,10 @@ void handleSample(const Sample &sample) {
     Touch::select(ui,ui.metric);
   }
   if (result == Touch::Save) applySettings(true);
-  if(prior==screen::Page::Alerts && prior!=ui.page) evaluate();
+  if(prior==screen::Page::Alerts && prior!=ui.page) {
+    evaluate();
+    alertAudio.sync(logbook);
+  }
   if (result == Touch::Load) requestMedia();
   changed=sample.at;
   manualInput=true;
@@ -190,6 +202,13 @@ void render() {
   if(!net::inSetup() && !touch.down && !ui.options.reducedMotion &&
       ((ui.page==screen::Page::Map && millis()-lastFrame>=650) ||
        (ui.page==screen::Page::Compass && millis()-lastFrame>=120))) dirty=true;
+  if(!net::inSetup() && !touch.down && !ui.options.reducedMotion && millis()-lastFrame>=100) {
+    if(ui.page==screen::Page::Globe && !ui.globe.paused) {
+      ui.globe.advance(millis());
+      dirty=true;
+    }
+    if(ui.page==screen::Page::Cinema) dirty=true;
+  }
   bool showSea=!net::inSetup() && (home || ui.page==screen::Page::Scene);
   if ((manualInput || ui.options.reducedMotion) && direction) {direction=0;dirty=true;}
   if (!dirty && (!showSea || ui.options.reducedMotion || touch.down ||
@@ -250,6 +269,7 @@ void begin() {
   }
   ui.stations=new(stations) Stations;
   ui.log=&logbook;
+  if(void *p=ps_malloc(sizeof(buoy::Daily))) ui.daily=daily=new(p) buoy::Daily;
   esp_app_get_elf_sha256(build+8,sizeof(build)-8);
   build[18]=0;
   ui.firmware=build;
@@ -259,7 +279,7 @@ void begin() {
     if (saved.begin("buoywatch",false)) {
       uint8_t record[sizeof(Options)];
       // Retain existing settings and favorites when upgrading older records.
-      for (const char *key: {"settings-v6","settings-v5","settings-v4","settings-v3","settings-v2","settings-v1"}) {
+      for (const char *key: {"settings-v7","settings-v6","settings-v5","settings-v4","settings-v3","settings-v2","settings-v1"}) {
         if (!saved.isKey(key)) continue;
         const size_t length=saved.getBytes(key,record,sizeof(record));
         if (ui.options.restore(record,length)) break;
@@ -290,6 +310,7 @@ void begin() {
   speaker::begin();
   ui.speakerReady=speaker::available();
   net::begin();
+  companion::begin();
   changed=activity=millis();
   if(ui.options.intro) {
     ui.startIntro(changed);
@@ -313,7 +334,8 @@ void tick() {
   bool playing=speaker::playing();
   if(playing!=ui.playing) {
     ui.playing=playing;
-    if(ui.page==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Sound) dirty=true;
+    if(ui.page==screen::Page::AlertSound ||
+       (ui.page==screen::Page::Settings && ui.settingsTab==screen::SettingsTab::Sound)) dirty=true;
   }
   net::tick();
   const char *hint = net::setupHint();
@@ -359,7 +381,12 @@ void tick() {
     }
   }
   if (readFeed(ui.feed,*stations)) {
+    if(daily) daily->observe(*stations,ui.feed,logbook,ui.utc);
     evaluate();
+    const auto mask=alertAudio.update(ui.feed,*stations,ui.area,logbook,ui.options,ui.utc,
+                                      screen::localHour(ui.utc,ui.options));
+    if(mask && online && !net::inSetup()) speaker::alert(mask,ui.options.volume);
+    companion::changed();
     if((ui.page==Page::StormWatch && ui.offset>=ui.area.watchCount) ||
        (ui.page==Page::Cyclones && ui.offset>=stations->cyclones.count)) ui.offset=0;
     static bool hadData = false;
@@ -369,6 +396,7 @@ void tick() {
          ui.page==screen::Page::Saved) && ui.offset>=ui.listSize()) ui.offset=0;
     dirty = true;
   }
+  if(companion::tick(ui,net::inSetup())) dirty=true;
   const bool received=extras::read(media);
   if (received) {
     ui.extra=&media;
@@ -394,7 +422,7 @@ void tick() {
   if ((ui.page==screen::Page::Trend || ui.page==screen::Page::Photo) &&
       !ui.asleep && !net::inSetup() && ui.online && millis()-lastMedia>=ui.options.refreshMinutes()*60000UL)
     requestMedia();
-  if (!touch.down && ui.options.automatic && ui.page==screen::Page::Home && !net::inSetup() &&
+  if (!touch.down && ui.options.automatic && (ui.page==Page::Home || ui.page==Page::Cinema) && !net::inSetup() &&
       ui.feed.data.reporting && millis()-changed>=ui.options.rotateSeconds()*1000UL) {
     ui.advance();
     changed=millis();
@@ -413,6 +441,7 @@ void tick() {
         touchErrors.load(),int(net::inSetup()));
     longestLoop=longestRender=0;
     longestPoll=0;
+    if(ui.dashboardUrl[0]) Serial.printf("[Dashboard] %s QR=%d\n",ui.dashboardUrl,ui.qrSize);
     Serial.printf("[Watch] build=%s cached=%u NHC=%d fetched=%lu log=%d\n",ui.firmware,
                   unsigned(ui.feed.cached),stations->cyclones.count,(unsigned long)stations->cyclones.fetched,
                   int(logbook.count));

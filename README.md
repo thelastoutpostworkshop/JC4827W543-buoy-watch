@@ -2,7 +2,7 @@
 
 BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
 
-[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
+[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
 
 ![BuoyWatch dashboard with the Settings gear at the top right and 6.4 m waves at station 44150](docs/waves.png)
 
@@ -23,13 +23,14 @@ Open the **gear → Sound** to change these settings.
 - **Volume** starts at **30%**. Use **−** or **+** for 10% steps, or tap a bar to jump to a level. Turn it down to **0%** to mute the speaker and keep the animation.
 - **On startup** lets you play the intro or skip it entirely. The board remembers both settings after a restart.
 - **Test sound** plays the chime at the selected level. Tap **Stop sound** to end it early.
+- **Alert sounds** lets you [preview each sound and set quiet hours](#alert-sounds-and-quiet-hours). Automatic alerts start off.
 - **Replay intro** plays the sequence on demand, even when startup is set to Skip. It returns to the same page. With **Display → Motion → Reduced**, the intro shows a still image.
 
 ## About BuoyWatch
 
 ![The Last Outpost Workshop creator and the QR code for Maker Tools](docs/about.png)
 
-Open **Explore → About** or **Settings → Sound → About BuoyWatch** to read [how The Last Outpost Workshop began](https://thelastoutpostworkshop.github.io/about/). Scan the QR code to open [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) on your phone. The picture and QR code are stored on the display and work offline. **Replay** plays the intro again.
+Open **Explore → About** or **Settings → Sound → About** to read [how The Last Outpost Workshop began](https://thelastoutpostworkshop.github.io/about/). Scan the QR code to open [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) on your phone. The picture and QR code are stored on the display and work offline. **Replay** plays the intro again.
 
 ## Wi-Fi setup
 
@@ -56,6 +57,8 @@ By default, the large number is the leading reading for the selected category. T
 | Tap the menu icon at the top left | Open **Explore** for the world map, Top 10, Favorites, buoy cameras and settings. |
 | Tap the gear at the far right | Open [Settings](#settings) directly. |
 
+The bottom of **Explore** has four shortcuts. Tap **Cinematic** for a full-screen ocean, **Globe** to spin the Earth, **Daily** for a worldwide recap or **Web** to open the dashboard on another device.
+
 Tap **Back** to leave a view. From **Explore**, tap **More tools** to find a buoy, check for storms or view your records. **Home** returns from either menu to the dashboard. In Explore, tap **About** at the top right for the Workshop story and QR code.
 
 | Explore | More tools |
@@ -68,7 +71,7 @@ Tabs, menu buttons, zoom controls and Back respond as soon as you touch them. St
 
 The label just left of the gear shows the **current mode**. Tap it to switch modes.
 
-- **AUTO** normally cycles through the six categories in the order below, skipping categories with no qualifying readings. It runs only on the dashboard and pauses while you touch the screen. The default interval is **30 seconds**.
+- **AUTO** normally cycles through the six categories in the order below, skipping categories with no qualifying readings. It runs on the dashboard and in Cinematic, and pauses while you touch the screen. The default interval is **30 seconds**.
 - **HOLD** keeps the current category on screen until you change it. You can still tap a tab or swipe to another category.
 
 **Live readings refresh in both modes.** If you leave **Waves** on HOLD, a different buoy can take the lead on the next update. To stay with one buoy, open its station page and tap **Pin**. To cycle through saved buoys, open **Explore → Favorites → Rotate**.
@@ -95,6 +98,38 @@ The table shows the standard wind units. In [Settings](#settings), you can choos
 
 **Rising** measures how quickly waves are growing. For example, a rise from 2.0 m to 2.5 m in 30 minutes equals **1.0 m/h**. After each restart, BuoyWatch needs two wave readings from the same buoy at least 20 minutes apart. Only positive changes qualify, so this tab can stay empty for a while.
 
+## Cinematic and Globe
+
+[Watch a 32-second tour with sound](docs/tour.mp4). This preview uses the display’s graphics and sample observations. It shows Cinematic, Globe and the daily report, then plays the five alert sounds in order. The volume on your device depends on your speaker setting.
+
+| Cinematic | Globe |
+| --- | --- |
+| ![A full-screen illustration of station 44137 with its wave height and observation time](docs/cinema.png) | ![Rotating Earth with markers and a list of leading stations](docs/globe.png) |
+
+**Explore → Cinematic** fills the display with an animated ocean based on the selected buoy’s weather, waves and local daylight. Tap the scene to hide the readings. Tap again to bring them back. Swipe left or right to change category. Tap **AUTO** or **HOLD** at the top right to change rotation. Cinematic follows the same pin, favorites and rotation interval as the dashboard.
+
+**Explore → Globe** plots the reporting stations in your [region](#regions). Colored rings correspond to the six categories on the right. Tap a marker or a category with a reading to open station details, including stations on the far side of the globe. Drag horizontally to turn the globe and pause rotation. Use **Pause** or **Spin** at the top right to stop or resume. With reduced motion, drag to turn the globe and tap **Reset** to return to the starting view.
+
+## Daily ocean report
+
+![A first update showing the highest waves, strongest wind and lowest pressure](docs/daily.png)
+
+Open **Explore → Daily** for the highest waves, strongest wind, lowest pressure, fastest wave rise and fastest pressure drop seen worldwide over the last 24 hours. Tap a populated row to see that station’s current details. The time in the report is when the extreme was measured.
+
+Collection starts with the first live download after power-up. The header shows how much history is available. Wave rise and pressure drop need comparable readings from the same station. Repeated reports and saved snapshots don’t count as new measurements. **NEW RECORD** marks a reading that beat a previous [personal record](#personal-records). Restarting clears the rolling report and keeps your personal records.
+
+## Web dashboard
+
+![BuoyWatch on a computer with six categories, the daily report and a searchable station list](docs/dashboard.png)
+
+1. Connect your phone or computer to the same Wi-Fi as BuoyWatch.
+2. Open **Explore → Web**. Scan the QR code or type the entire address shown, including **:8080**. This address can change when the board reconnects. The Wi-Fi setup address only works during setup.
+3. Choose a category to rank stations. On a phone, swipe across the category cards to reveal more. Search by station ID or name and tap a result to expand its measurements and coordinates.
+
+The page checks the display every 30 seconds. The board’s refresh interval controls how often it fetches NOAA data. Rankings and search follow the display’s selected region, while the daily report stays worldwide. Times use your browser’s clock settings. **Display units** follows the board. Choosing **Metric** or **Imperial** in the browser changes only that page.
+
+The dashboard starts **On**. Anyone who can reach the board on your network can view it without signing in. It is read-only and excludes saved home coordinates and Wi-Fi credentials. Use **Explore → Web → Off** to stop sharing. If the page won’t open, check that the devices are on the same network and can reach each other. Some guest networks isolate devices.
+
 ## Find a buoy
 
 ### Search and Nearby
@@ -108,7 +143,7 @@ The table shows the standard wind units. In [Settings](#settings), you can choos
 
 ### Regions
 
-In **Settings → More → Watch**, use the arrows beside **Region**. Choose Worldwide, Great Lakes, Hawaii, Caribbean, Pacific, Atlantic, Gulf or Alaska. These are approximate geographic windows, so some overlap. The region filters leaders, Top 10, map dots, Storm Watch and alert limits. Favorites, pins, search, nearby stations, camera listings, tropical systems and personal records keep their own scope.
+In **Settings → More → Watch**, use the arrows beside **Region**. Choose Worldwide, Great Lakes, Hawaii, Caribbean, Pacific, Atlantic, Gulf or Alaska. These are approximate geographic windows, so some overlap. The region filters leaders, Top 10, map and globe markers, web rankings, Storm Watch and alert limits. Favorites, pins, search, nearby stations, camera listings, tropical systems and personal records keep their own scope.
 
 ### World map
 
@@ -214,7 +249,17 @@ This view covers NHC reports for the Atlantic and eastern and central North Paci
 3. Tap **Back** or **History** to check the latest reports. When a regional extreme meets a limit, **Alert !** appears on the dashboard. Tap it to see the active limits marked with dots.
 4. Open **History** for the last 16 crossings. Tap a row to open that station. The time is the observation time. One continuous event generates one entry per limit, even if the leading buoy changes. A return inside the limit allows another crossing. A change to a limit or region starts a fresh check.
 
-Alerts appear on the display only. Missing readings can delay a change. Cached reports never trigger new events. Use official marine forecasts and warnings for safety decisions.
+Missing readings can delay a change. Cached buoy reports never trigger new events. Use official marine forecasts and warnings for safety decisions.
+
+### Alert sounds and quiet hours
+
+![Alert sounds with a 22:00 to 07:00 quiet period and Waves selected for preview](docs/sounds.png)
+
+Open **Settings → Sound → Alert sounds** or tap **Sound & quiet hours** on the alert limits screen. Use the arrows beside **Preview** and tap **Play preview** to hear each sound at the current volume. You can preview a sound during quiet hours and while automatic sounds are off.
+
+Turn **Sound alerts** on for new crossings of your enabled limits. Waves make two washes, wind whistles upward, low pressure makes a descending buzz and warm water makes three bubbles. A newly reported NHC hurricane gets four quick sweeps, independent of the buoy region. The first download establishes a silent baseline. A limit that remains active won’t sound on every refresh.
+
+**Quiet from** and **Until** default to **10 PM–7 AM** in your saved local zone, even if you display UTC. Set **Quiet from** to **Off** to allow alerts at any hour. Setting the same start and end time silences automatic alerts all day. Quiet hours leave the intro, manual previews and visual alerts available. Silenced events won’t play later.
 
 ### Personal records
 
@@ -240,7 +285,7 @@ Tap the **gear** at the far right of the dashboard or open **Explore → Setting
 - **Brightness** — Use the arrows to adjust brightness from 20% to 100% in steps of 20%. The default is 80%.
 - **Auto rotate** — Use the arrows to change category every 10, 15, 30, 60 or 120 seconds, or choose **Off** for [HOLD](#auto-and-hold). The default is 30 seconds.
 - **Start on** — Choose any of the six categories for the next startup. The default is **Waves**.
-- **Motion** — **Full** (default) animates the ocean and slides between categories during automatic rotation. **Reduced** keeps the ocean still and switches categories instantly. Reduced motion also stops map pulses, wind streaks and automatic panning of camera images. **AUTO** continues to rotate until you choose **HOLD**.
+- **Motion** — **Full** (default) animates the ocean and slides between categories during automatic rotation. **Reduced** keeps the ocean still and switches categories instantly. Reduced motion also stops globe rotation, map pulses, wind streaks and automatic panning of camera images. **AUTO** continues to rotate until you choose **HOLD**.
 
 ### Time
 

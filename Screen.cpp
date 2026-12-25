@@ -271,12 +271,17 @@ void menu(const View &v) {
   snprintf(cams,sizeof cams,"%d camera stations",v.stations?v.stations->cameras.count:0);
   const char *sub[]={map,titles[v.metric],fav,cams,"Units, Wi-Fi, display","Search, storms, alerts"};
   for(int i=0;i<6;++i) {
-    int x=(i%2)*240,y=40+(i/2)*77;
-    rect(x+5,y+5,230,70,blend(navy,blue,11));
-    rect(x+5,y+5,3,70,accent[i]);
-    text(x+19,y+34,body,v.menuMore?tools[i]:names[i],ink);
-    text(x+19,y+57,small,v.menuMore?info[i]:sub[i],muted);
-    text(x+209,y+44,body,">",accent[i]);
+    int step=v.menuMore?77:59;
+    int x=(i%2)*240,y=40+(i/2)*step;
+    rect(x+5,y+5,230,step-7,blend(navy,blue,11));
+    rect(x+5,y+5,3,step-7,accent[i]);
+    text(x+19,y+(v.menuMore?34:25),body,v.menuMore?tools[i]:names[i],ink);
+    text(x+19,y+(v.menuMore?57:47),small,v.menuMore?info[i]:sub[i],muted);
+    text(x+209,y+step/2+6,body,">",accent[i]);
+  }
+  if(!v.menuMore) {
+    const char *tabs[]={"Cinematic","Globe","Daily","Web"};
+    buttons(tabs,4);
   }
 }
 void mapScreen(const View &v) {
@@ -463,7 +468,8 @@ void soundSettings(const View &v) {
   if(!v.speakerReady || !o.volume) center(124,156,small,v.speakerReady?"Speaker muted":"Audio unavailable",muted);
   else settingButton(16,150,216,v.playing?"Stop sound":"Test sound",v.playing);
   settingButton(248,150,216,"Replay intro");
-  settingButton(16,194,448,"About BuoyWatch   >");
+  settingButton(16,194,216,"Alert sounds   >");
+  settingButton(248,194,216,"About   >");
 }
 void settings(const View &v) {
   const auto &o=v.options;
@@ -586,6 +592,9 @@ void line(int x,int y,int u,int v,Color c) {
 #include "StationToolsUI.h"
 #include "IntroUI.h"
 #include "WatchUI.h"
+#include "DailyUI.h"
+#include "GlobeUI.h"
+#include "ModesUI.h"
 void chart(const View &v) {
   const char *labels[]={"Waves","Wind","Water","Pressure"};
   constexpr int graphMetrics[]={Waves,Wind,Cold,Pressure};
@@ -642,12 +651,18 @@ void clockLabel(char *out,uint32_t utc,const Options &o) {
   formatTime(out,utc,o.useUTC?nullptr:&clockZones[o.zone],o.hour12);
 }
 
-bool dimmed(uint32_t utc,const Options &o) {
-  if(utc<1704067200UL || o.dimStart==24 || o.dimStart==o.dimEnd) return false;
+int localHour(uint32_t utc,const Options &o) {
+  if(utc<1704067200UL) return -1;
   const auto &zone=clockZones[o.zone];
   time_t seconds=static_cast<time_t>(utc)+zone.minutes*60;
   tm at{};gmtime_r(&seconds,&at);
-  int hour=(at.tm_hour+(zone.daylight && daylightTime(at)))%24;
+  return (at.tm_hour+(zone.daylight && daylightTime(at)))%24;
+}
+
+bool dimmed(uint32_t utc,const Options &o) {
+  if(o.dimStart==24 || o.dimStart==o.dimEnd) return false;
+  int hour=localHour(utc,o);
+  if(hour<0) return false;
   return o.dimStart<o.dimEnd ? hour>=o.dimStart && hour<o.dimEnd : hour>=o.dimStart || hour<o.dimEnd;
 }
 
@@ -677,6 +692,11 @@ void draw(const View &v) {
   rect(0,0,width,height,navy);
   switch(v.page) {
     case Page::Home: home(v);break;
+    case Page::Cinema: cinema(v);break;
+    case Page::Daily: dailyReport(v);break;
+    case Page::Globe: globeScreen(v);break;
+    case Page::Web: webScreen(v);break;
+    case Page::AlertSound: alertSound(v);break;
     case Page::Menu: menu(v);break;
     case Page::About: about();break;
     case Page::Map: mapScreen(v);break;

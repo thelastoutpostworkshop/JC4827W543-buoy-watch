@@ -12,8 +12,8 @@ void watchSettings(const View &v) {
   const char *themes[]={"Ocean Blue","Midnight","Amber","High Contrast"};
   if(alerts) {
     rect(0,217,480,55,blue);
-    center(240,240,small,regions[o.region],mint);
-    center(240,260,small,"Limits apply to regional extremes",muted);
+    text(18,250,body,regions[o.region],ink);
+    center(329,250,body,"Sound & quiet hours   >",mint);
   } else buttons(tabs,3,v.moreTab);
   for(int i=0;i<4;++i) {
     int cy=62+44*i;

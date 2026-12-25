@@ -6,7 +6,7 @@ struct Touch {
   using View = screen::View;
   using Page = screen::Page;
   using SettingsTab = screen::SettingsTab;
-  enum Result { None, Repaint, Setup, Cancel, Save, Load, TestSound, Replay, Silence };
+  enum Result { None, Repaint, Setup, Cancel, Save, Load, TestSound, Replay, Silence, TestAlert };
   bool down=false, consumed=false, setupContact=false;
   uint32_t started=0;
   int x0=0,y0=0,x=0,y=0;
@@ -40,6 +40,7 @@ struct Touch {
   static void back(View &v) {
     switch(v.page) {
       case Page::About:v.page=v.aboutOrigin;break;
+      case Page::AlertSound:v.page=v.soundOrigin;break;
       case Page::Settings: v.page=v.settingsOrigin;break;
       case Page::Station: v.page=v.origin;break;
       case Page::Trend: case Page::Scene: case Page::Photo: v.slideShow=false; v.page=v.parent; break;
@@ -103,6 +104,7 @@ struct Touch {
         v.startIntro(now);
         return Replay;
       }
+      if(x<240) {v.soundOrigin=v.page;v.page=Page::AlertSound;return Repaint;}
       return about(v);
     }
     const bool general=v.settingsTab==SettingsTab::General;
@@ -203,6 +205,7 @@ struct Touch {
           ((v.page==Page::Search || v.page==Page::Compare) && y>=112) ||
           v.page==Page::MoreSettings || v.page==Page::Alerts || v.page==Page::Location ||
           v.page==Page::TouchTest || v.page==Page::ColorTest ||
+          v.page==Page::Web || v.page==Page::AlertSound ||
           (v.page==Page::Map && y>=232) ||
           (v.page==Page::Trend && y>=222) ||
           ((v.page==Page::Cams || v.page==Page::Saved || v.page==Page::Top) && y>=230);
@@ -214,7 +217,11 @@ struct Touch {
       }
       int dx=px-x,dy=py-y;
       x=px;y=py;
-      if (setupContact || inSetup || y0<40 || y0>=232) return None;
+      if (setupContact || inSetup || y0<40) return None;
+      if(v.page==Page::Globe && x0<240 && abs(x-x0)>4) {
+        v.globe.drag(dx);return Repaint;
+      }
+      if(y0>=232) return None;
       if (v.page==Page::Map && (abs(x-x0)>4 || abs(y-y0)>4)) {
         v.map.pan(dx,dy);
         return Repaint;
@@ -239,6 +246,14 @@ private:
     const int step=dx<0?1:-1;
     if (abs(dx)<16 && abs(dy)<16 && now-started>=1200 && y0<40 && x0>=100 && x0<370)
       return Setup;
+    if(v.page==Page::Cinema) {
+      if(swipe) {v.metric=(v.metric+step+buoy::Count)%buoy::Count;v.overlays=true;}
+      else if(!v.overlays) v.overlays=true;
+      else if(y<40 && x<94) back(v);
+      else if(y<40 && x>=370) {v.options.automatic=!v.options.automatic;return Save;}
+      else v.overlays=false;
+      return Repaint;
+    }
     if (v.page==Page::Home) {
       auto winner=v.current();
       if (swipe) select(v,v.metric+step);
@@ -269,6 +284,7 @@ private:
     if (y0<40 && y<40) {
       if(x<94) back(v);
       else if(x>=370) {
+        if(v.page==Page::Globe) v.globe.toggle(v.options.reducedMotion);
         if(v.page==Page::Settings) {v.moreTab=0;v.page=Page::MoreSettings;}
         if(v.page==Page::Alerts) {v.page=Page::Events;v.offset=0;}
         if(v.page==Page::Saved && v.options.count) {
@@ -299,9 +315,15 @@ private:
     if (y<40) return None;
     switch(v.page) {
       case Page::Menu: {
+        if(!v.menuMore && y>=screen::seaBottom) {
+          constexpr Page shortcuts[]={Page::Cinema,Page::Globe,Page::Daily,Page::Web};
+          v.page=shortcuts[x/120]; v.overlays=true;v.offset=0;
+          if(v.page==Page::Globe) v.globe=buoy::Globe{};
+          return Repaint;
+        }
         constexpr Page pages[]={Page::Map,Page::Top,Page::Saved,Page::Cams,Page::Settings,Page::Menu,
           Page::Search,Page::Nearby,Page::StormWatch,Page::Cyclones,Page::Alerts,Page::Records};
-        const Page target=pages[(v.menuMore?6:0)+((y-40)*3/232)*2+x/240];
+        const Page target=pages[(v.menuMore?6:0)+((y-40)*3/(v.menuMore?232:177))*2+x/240];
         if(target==Page::Menu) {v.menuMore=true;return Repaint;}
         if(target==Page::Search || target==Page::Nearby) v.tools=StationTools{};
         if(target==Page::Alerts) v.alertOrigin=Page::Menu;
@@ -309,6 +331,31 @@ private:
         v.page=target;
         v.offset=0;
         if (v.page==Page::Map) {v.map=buoy::Map{}; v.id[0]=0;}
+        break;
+      }
+      case Page::Globe:
+        if(abs(dx)<=5 && abs(dy)<=8) {
+          auto *r=v.globe.pick(v,x,y);
+          if(r) station(v,r->id);
+        }
+        break;
+      case Page::Daily:
+        if(v.daily) station(v,v.daily->stationAt(y));
+        break;
+      case Page::Web:
+        if(y>=217 && x>=158) return choose(v.options.web,x<311);
+        break;
+      case Page::AlertSound: {
+        int row=screen::settingRow(y);
+        auto &o=v.options;
+        if(row==4) return v.playing?Silence:o.volume && v.speakerReady?TestAlert:Repaint;
+        if(x<158) break;
+        if(row==0) return choose(o.audible,x<311);
+        if(x>=234 && x<388) break;
+        int dir=x<311?-1:1;
+        if(row==1) return choose(o.quietStart,(o.quietStart+dir+25)%25);
+        if(row==2) return choose(o.quietEnd,(o.quietEnd+dir+24)%24);
+        v.cue=(v.cue+dir+5)%5;
         break;
       }
       case Page::Map: {
@@ -348,6 +395,7 @@ private:
       case Page::MoreSettings: return moreSettings(v);
       case Page::Alerts: {
         int m=screen::settingRow(y);
+        if(m==4) {v.soundOrigin=v.page;v.page=Page::AlertSound;return Repaint;}
         if(m>=4 || x<158 || (x>=234 && x<388)) break;
         int n=Options::maxLevel(m)+1;
         auto &level=v.options.levels[m];

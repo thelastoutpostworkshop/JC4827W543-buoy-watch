@@ -17,7 +17,57 @@ i2s_chan_handle_t tx=nullptr;
 TaskHandle_t worker=nullptr;
 // The sequence number distinguishes repeated plays at the same volume.
 constexpr unsigned volumeMask=15;
+constexpr unsigned cueBits=31u<<4;
+constexpr unsigned generation=1u<<9;
 std::atomic<unsigned> request{0};
+
+// Short, nonmusical effects generated at the output sample rate. No extra
+// audio assets. Each pattern ends with a pause to separate simultaneous alerts.
+struct Effect {
+  struct Pattern { int pulses,onMs,gapMs,fromHz,toHz,noise; };
+  static constexpr Pattern patterns[]={
+    {2,290,100,540,240,94},    // waves: two washes
+    {1,620,140,510,1780,65},   // wind: gust with a rising whistle
+    {1,350,180,920,185,8},     // pressure: falling buzz
+    {3,95,85,610,1400,4},      // water: three bubbles
+    {4,155,60,1630,720,18}     // hurricane: four rapid sweeps
+  };
+  static constexpr unsigned perMs=chime::sampleRate/1000;
+  unsigned mask,phase=0,noise=0x97531U;
+  int filtered=0;
+
+  size_t length() const {
+    size_t total=0;
+    for (int i=0;i<5;++i) if (mask&(1u<<i)) {
+      const auto &p=patterns[i];
+      total+=p.pulses*(p.onMs+p.gapMs)*perMs;
+    }
+    return total;
+  }
+
+  int sample(size_t pos) {
+    for (int i=0;i<5;++i) if (mask&(1u<<i)) {
+      const auto &p=patterns[i];
+      const unsigned period=(p.onMs+p.gapMs)*perMs;
+      if (pos>=p.pulses*period) {pos-=p.pulses*period;continue;}
+      const int t=pos%period,n=p.onMs*perMs;
+      if (t>=n) return 0;
+      // Triangle chirp mixed with filtered noise. Shape each edge to avoid clicks.
+      int hz=p.fromHz+(p.toHz-p.fromHz)*t/n;
+      phase=(phase+hz)%chime::sampleRate;
+      int tone=abs(int(phase)-chime::sampleRate/2)*50000/(chime::sampleRate/2)-25000;
+      noise=noise*1664525u+1013904223u;
+      filtered+=(int(noise>>16)-32768-filtered)/3;
+      int mix=(tone*(100-p.noise)+filtered*p.noise)/100;
+      int attack=(i<2)?n/3:n/10;
+      int release=(i==4)?n/5:n/2;
+      if (t<attack) return mix*t/attack;
+      if (t>=n-release) return mix*(n-1-t)/release;
+      return mix;
+    }
+    return 0;
+  }
+};
 
 void silencePins() {
   for (int pin : {int(bclk),int(ws),int(dout)}) {
@@ -33,21 +83,25 @@ void playback(void *) {
     unsigned ticket=request.load();
     const unsigned volume=ticket&volumeMask;
     if (!volume) continue;
+    Effect effect{(ticket&cueBits)>>4};
+    size_t length=effect.mask?effect.length():count;
     size_t pos=0;
     bool interrupted=false;
     esp_err_t status=ESP_OK;
-    while (pos<count && !interrupted) {
-      interrupted=request.load()!=ticket;
+    while (pos<length && !interrupted) {
+      interrupted=((request.load()^ticket)&~cueBits)!=0;
       for (unsigned i=0;i<frames;++i) {
         int sample=0;
-        if (pos<count) {
+        if (pos<length) {
           // Ramp the first and final blocks, including a skip or replay.
           unsigned ramp=frames;
           if (pos<frames) ramp=pos;
-          if (count-pos-1<ramp) ramp=count-pos-1;
+          if (length-pos-1<ramp) ramp=length-pos-1;
           if (interrupted && frames-1-i<ramp) ramp=frames-1-i;
           int scale=gain[volume]*int(ramp)/int(frames);
-          sample=int(chime::samples[pos++])*scale/32768;
+          int source=effect.mask?effect.sample(pos):chime::samples[pos];
+          sample=source*scale/32768;
+          ++pos;
         }
         stereo[2*i]=stereo[2*i+1]=int16_t(sample);
       }
@@ -59,11 +113,16 @@ void playback(void *) {
     // Drain the last samples before advertising completion. DMA clears each
     // transmitted block, so the always-enabled amp receives zeros at idle.
     if (status==ESP_OK && !interrupted) vTaskDelay(pdMS_TO_TICKS(descriptors*5));
-    request.compare_exchange_strong(ticket,0);
+    // A separate NHC publication may add another cue during this one.
+    unsigned state=request.load();
+    while (!((state^ticket)&~cueBits)) {
+      unsigned rest=state&~(ticket&cueBits);
+      if (request.compare_exchange_weak(state,(rest&cueBits)?rest:0)) break;
+    }
     if (status!=ESP_OK)
       Serial.printf("[Speaker] Write error %s after %u samples\n",esp_err_to_name(status),unsigned(pos));
     else
-      Serial.printf("[Speaker] %s %u samples at volume %u\n",interrupted?"Stopped":"Completed",unsigned(pos),volume);
+      Serial.printf("[Speaker] %s %u samples at volume %u cues=%u\n",interrupted?"Stopped":"Completed",unsigned(pos),volume,effect.mask);
   }
 }
 } // namespace
@@ -104,8 +163,21 @@ bool playing() {return (request.load()&volumeMask)!=0;}
 void play(unsigned volume) {
   if (!worker) return;
   if (volume>10) volume=10;
-  request.store(((request.load()&~volumeMask)+16u)|volume);
+  request.store(((request.load()&~(generation-1))+generation)|volume);
   if (volume) xTaskNotifyGive(worker);
+}
+void alert(unsigned mask,unsigned volume) {
+  mask=(mask<<4)&cueBits;
+  if (!worker || !volume || !mask) return;
+  if (volume>10) volume=10;
+  unsigned state=request.load();
+  for (;;) {
+    // Leave a manually selected preview or startup sound alone.
+    if ((state&volumeMask) && !(state&cueBits)) return;
+    unsigned next=(state&cueBits)?state|mask:((state&~(generation-1))+generation)|volume|mask;
+    if (request.compare_exchange_weak(state,next)) break;
+  }
+  xTaskNotifyGive(worker);
 }
 void stop() {play(0);}
 } // namespace speaker
