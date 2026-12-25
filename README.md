@@ -1,69 +1,155 @@
 # BuoyWatch
 
-BuoyWatch turns a **JC4827W543C** into a 480 × 272 ocean monitor. Find the biggest waves, explore reporting buoys on a map, save favorite stations and see how conditions changed over the past day. The board reads public NOAA files over Wi-Fi without an API key.
+BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center over Wi-Fi. No API key is required.
 
-| Highest waves | Interactive map |
+[Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Settings](#settings) · [Build and development](#build-and-development)
+
+![BuoyWatch dashboard showing 6.3 m waves at station 44097 near Block Island](docs/waves.png)
+
+In this example, station **44097** near Block Island reported **6.3 m** waves at **11:30 UTC**. To find out whether the waves are building or easing at today’s leading buoy, tap **Waves**, then the large number, then **24 hours**.
+
+## Wi-Fi setup
+
+If BuoyWatch already knows your network, it connects automatically. For a new board, [install the firmware](#install-the-firmware) first.
+
+1. On your phone or computer, join **BuoyWatch-XXXX** using the eight-digit password shown on the display. Stay connected if your device warns that there’s no internet.
+2. Open [http://192.168.4.1](http://192.168.4.1). Enter your 2.4 GHz Wi-Fi name and password. **Show password** reveals what you just typed and hides it again when you submit the form.
+3. Choose **Connect**. Once connected, the board saves the working network, closes the temporary network and loads the latest observations.
+
+To switch networks, tap the top-left menu icon, then **Settings → Wi-Fi setup**. You can also hold the **center of the top bar** for 1.2 seconds and release. **Cancel** returns to the dashboard immediately while the board reconnects to your previous network.
+
+The setup code stays valid if the board restarts during setup. It expires when setup ends. An idle setup session closes after ten minutes.
+
+## Dashboard
+
+The large number is the leading reading for the selected category. The station ID and name appear beneath it. The top bar shows the number of reporting buoys and the observation time in **UTC**. The small map marks the station’s location.
+
+| On the dashboard | What happens |
 | --- | --- |
-| ![Wave report and location](docs/waves.png) | ![Reporting stations on the world map](docs/map.png) |
-| **Ocean scene** | **24-hour history** |
-| ![Animated buoy scene](docs/scene.png) | ![Station history chart](docs/trend.png) |
+| Tap a bottom tab or swipe across the middle | Change category. Swipe left for the next one or right for the previous one. |
+| Tap the large reading | Open [station details](#station-details) for the buoy behind the number. |
+| Tap the small map | Open the [world map](#world-map) with that buoy selected. |
+| Tap the animated water | Open the full-screen [ocean scene](#ocean-scene). |
+| Tap the menu icon at the top left | Open **Explore** for the world map, Top 10, Favorites, buoy cameras and settings. |
 
-These examples use the firmware's drawing code. The board downloads its own observations.
+Tap **Back** to leave a view. From **Explore**, tap **Home** or **Dashboard** to return to the main screen. Tabs, menu buttons, zoom controls and Back respond as soon as you touch them. Start swipes in the middle of the screen.
 
-## Build and connect
+### AUTO and HOLD
 
-Open `JC4827W543-buoy-watch.ino` in Arduino Maker Workshop, select the **buoy-watch** profile and confirm the serial port before uploading. The profiles in [sketch.yaml](sketch.yaml) use COM8 and 115200 baud.
+The label at the top right shows the **current mode**. Tap it to switch modes.
+
+- **AUTO** cycles through the six categories in the order below, skipping categories with no qualifying readings. It runs only on the dashboard and pauses while you touch the screen. The default interval is **30 seconds**.
+- **HOLD** keeps the current category on screen until you change it. You can still tap a tab or swipe to another category.
+
+**Live readings refresh in both modes.** If you leave **Waves** on HOLD, a different buoy can take the lead on the next update. To follow one particular buoy, save it in [Favorites](#favorites).
+
+### What the six categories measure
+
+| Tab in rotation order | Which buoy leads? | Metric | Imperial |
+| --- | --- | --- | --- |
+| Waves | Highest significant wave height | m | ft |
+| Wind | Strongest sustained wind | m/s | mph |
+| Pressure | Lowest atmospheric pressure | hPa | inHg |
+| Cold | Coldest water | °C | °F |
+| Warm | Warmest water | °C | °F |
+| Rising | Fastest increase in wave height per hour | m/h | ft/h |
+
+**Rising** measures how quickly waves are growing. For example, a rise from 2.0 m to 2.5 m in 30 minutes equals **1.0 m/h**. After each restart, BuoyWatch needs two wave readings from the same buoy at least 20 minutes apart. Only positive changes qualify, so this tab can stay empty for a while.
+
+## Find a buoy
+
+### World map
+
+![World map with a ring around the selected buoy and its station name in the bottom bar](docs/map.png)
+
+Open **Explore → World map** to see reporting buoys. Mint dots mark stations, gold dots mark favorites, and a ring identifies the selected buoy.
+
+1. Tap a dot to see its station ID and name in the bottom bar. Tap a cluster repeatedly to cycle through nearby buoys.
+2. Drag to pan and use **−** and **+** to zoom from 1× to 64×. Select a buoy at 1× before zooming to center the map on it.
+3. Tap **Open** in the bottom bar to see its readings. Tap empty water to clear the selection or **Reset** to return to the world view.
+
+### Top 10
+
+Open **Explore → Top 10** to compare up to ten buoys for the active category. Tap **Category** or swipe sideways to change what you’re comparing. Each page shows five stations. Change pages with **Next** and **Previous** or a vertical swipe. Tap a row to open that station.
+
+### Favorites
+
+Tap **Save +** on a station to add it to **Explore → Favorites**. The list holds up to ten stations and survives restarts. It shows the reading for the category you last selected. To compare wind at your saved buoys, select **Wind** on the dashboard before opening Favorites.
+
+A saved station stays in the list even when it stops reporting. You can still try **24 hours** or **Camera**. To free a slot, open a saved station and tap **Remove**.
+
+## Station details
+
+Tap the large dashboard reading, a station row or **Open** on the map. The station screen shows the buoy’s coordinates, local daylight conditions, wave height, water temperature, wind speed and pressure.
+
+- **Peak period** is the time in seconds between crests of the dominant waves.
+- **Wave time** tells you when the buoy measured wave height. It can be earlier than the station report time if the newest report omitted waves.
+
+Tap **Locate** to open the map centered on this station at 8× zoom. **Locate** and **Ocean** require a recent station report. Tap **Save +** to add the station to Favorites.
+
+### Ocean scene
+
+![Illustrated buoy riding waves at dawn near station 44097](docs/scene.png)
+
+Tap **Ocean** to watch the illustrated buoy bob and tilt. Wave height and period shape the motion, and wind speed affects the clouds. The buoy’s position and current time determine whether the scene shows dawn, day, dusk or night. If a reading is missing, the animation uses estimated motion. For a photograph, choose **Camera**.
+
+### 24-hour history
+
+![Wave height chart for station 44097 with the latest reading highlighted on the right](docs/trend.png)
+
+Tap **24 hours** to download the station’s recent history. You can see earlier readings as soon as they load, even if you just powered on the board.
+
+- Tap **Waves**, **Wind**, **Water** or **Pressure**, or swipe sideways to switch charts. **Water** shows water temperature.
+- Read from left to right, from 24 hours ago to now. The white dot marks the latest available measurement. Its value and UTC time appear above the chart.
+- Tap **Refresh** to request newer observations. If one chart is empty, try another measurement.
+
+### Buoy cameras
+
+Tap **Camera** for the current station or **Explore → Buoy cameras** to browse NOAA’s camera directory. The board downloads the latest available panoramic photo. Drag it sideways to look around, tap the bottom strip to jump across the image, or tap **Refresh** to check for a newer photo.
+
+Some buoys have no camera, and even a listed camera may have no recent picture. NOAA [withholds photos older than 16 hours](https://www.ndbc.noaa.gov/faq/buoycamlinks.shtml).
+
+## Settings
+
+Open **Explore → Settings** and tap the left or right arrow on a row. Changes save automatically. **Refresh** controls how often data is fetched. **Auto rotate** controls how often the dashboard changes category.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| Units | Metric or Imperial | Metric |
+| Brightness | 20% to 100% in steps of 20% | 80% |
+| Refresh | 5, 10, 15, 30 or 60 minutes, including any open chart or camera | 5 minutes |
+| Auto rotate | 10, 15, 30, 60 or 120 seconds, or Off for HOLD | 30 seconds |
+| Wi-Fi setup | Open the temporary network to change Wi-Fi | Uses the saved network |
+
+The display remembers your settings, including AUTO or HOLD, across restarts. It starts on **Waves**.
+
+## Missing or delayed readings
+
+- **Offline** — The board retries its saved network. If the network changed, tap the setup prompt on the dashboard or open [Wi-Fi setup](#wi-fi-setup) from Settings. If you can’t join the setup network, forget its old password on your phone and use the code on the display.
+- **Retrying** — A download failed. The board tries again after one minute. Previously received readings stay visible until they expire.
+- **`--` or an empty category** — The station may report some measurements but omit others. The dashboard count includes every buoy with a report less than two hours old. Each category ranks only buoys with a usable reading.
+- **Gaps in a chart** — Reporting intervals vary. The chart can show 144 ten-minute intervals. A break in the line means two measurements are more than 90 minutes apart.
+
+BuoyWatch compares available observations. Coverage varies by region. Use official marine forecasts for navigation and safety.
+
+### Data sources
+
+BuoyWatch loads NOAA’s [station catalog](https://www.ndbc.noaa.gov/activestations.xml) at startup and daily. It selects stations marked `type="buoy"` and checks the [latest observations](https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt) at your chosen refresh interval. The [BuoyCAM directory](https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php) updates every 30 minutes. Opening a chart or camera requests the station’s [weather history](https://www.ndbc.noaa.gov/data/realtime2/51001.txt) or [panorama](https://www.ndbc.noaa.gov/buoycam.php?station=51001) on demand.
+
+## Build and development
+
+### Install the firmware
+
+Open `JC4827W543-buoy-watch.ino` in Arduino Maker Workshop, select the **buoy-watch** profile and confirm the serial port before uploading. Both profiles in [sketch.yaml](sketch.yaml) specify COM8 and 115200 baud. Choose the port assigned to your board.
 
 - **Board** — ESP32-S3, 4 MB flash, Huge APP partition, 8 MB OPI PSRAM and USB CDC at boot.
 - **Display** — NV3041A on QSPI, CS 45, clock 47, D0–D3 on 21, 48, 40, 39 and backlight on GPIO 1.
 - **Capacitive touch** — GT911, SDA 8, SCL 4, INT 3 and reset 38.
 - **Dependencies** — Arduino-ESP32 3.3.12, GFX Library for Arduino 1.7.0, TAMC_GT911 1.0.2 and JPEGDEC 1.8.4.
 
-### Wi-Fi setup
+### Network requirements
 
-1. The board tries its saved network first. If none is configured, join **BuoyWatch-XXXX** from a phone or computer using the **eight-digit password** on the display. Forget an older saved password if necessary. Stay connected even if your device reports no internet.
-2. Open [http://192.168.4.1](http://192.168.4.1) and enter your 2.4 GHz network name and password. **Show password** reveals only what you just typed. The form hides it again on submission.
-3. The temporary network closes on success, cancellation or after ten minutes. The setup code survives a restart during setup and expires when setup ends. Allow NTP and HTTPS to `www.ndbc.noaa.gov` for time sync and observations.
-
-To change networks, **hold the center of the top bar for 1.2 seconds and release** or open Wi-Fi setup from Settings. You can also tap the setup prompt on the offline home screen when there are no reports. Press **Cancel** in the lower right to return immediately to the dashboard. The board restores your previous Wi-Fi connection in the background.
-
-The setup form uses HTTP on the password-protected network. The board stores working credentials locally and never prints them to serial. It checks saved BuoyWatch credentials first, then optional `WIFI_SSID` and `WIFI_PASSWORD` definitions in an untracked `arduino_secrets.h` beside the sketch, then the ESP32's saved station settings.
-
-## Explore the display
-
-Swipe left or right on the home screen or tap a bottom tab. Tap the large reading for station details, the small map for the world view, or the waves for an animated ocean scene. The top left opens the menu. **AUTO / HOLD** at the top right toggles category rotation. Auto advances every 30 seconds by default and skips empty categories.
-
-Tabs, menu buttons, zoom and Back respond on finger-down. Swipe across the main content area to change categories. The dashboard slides between categories only during automatic rotation. The board samples the touch panel separately from drawing so that screen updates don't block tap detection.
-
-| View | Touch controls |
-| --- | --- |
-| World map | Drag to pan. Use − and + to zoom from 1× to 64×. Tap a cluster repeatedly to cycle through nearby buoys. Tap the station at the bottom to open it. **Reset** restores the world view. |
-| Top 10 | Swipe sideways to change category. Swipe vertically or use the bottom controls to page through five stations at a time. Tap a row for details. |
-| Station | Tap **Save +** or **Remove**. Use **Ocean**, **24 hours**, **Locate** or **Camera** at the bottom. |
-| Favorites | Reopen up to ten saved stations by ID, even if they temporarily stop reporting. |
-| Buoy cameras | Pick a station. Drag its panorama horizontally or tap the bottom strip to jump to a position. Tap **Refresh** to reload. |
-| 24 hours | Swipe sideways or tap a tab to chart waves, wind, water temperature or pressure. Tap **Refresh** for newer readings. |
-| Settings | Tap the left or right side of a row to change units, brightness, data refresh or rotation. |
-
-Favorites and settings survive restarts. Choose **Metric** or **Imperial** (ft, mph, °F, inHg) and brightness from 20% to 100% in 20% steps. **Refresh** updates observations and any open chart or camera every 5, 10, 15, 30 or 60 minutes. **Auto rotate** cycles categories every 10, 15, 30, 60 or 120 seconds or stays off.
-
-## How to read the display
-
-The location marker identifies the buoy with the highest significant wave height, strongest sustained wind, lowest pressure, coldest water, warmest water or fastest positive wave rise. Timestamps are UTC observation times. The buoy count includes stations reporting within two hours, even if some measurements are unavailable.
-
-The [station catalog](https://www.ndbc.noaa.gov/activestations.xml) loads at startup and daily. Only stations marked `type="buoy"` qualify. The board fetches [latest observations](https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt) every five minutes by default, retries failures after one minute and drops readings at two hours. It keeps a recent wave height when a newer report omits it. Station details give the wave time separately. A dash indicates missing data.
-
-**Ocean scenes** use the buoy's position and UTC to estimate daylight. Wave height, period and wind influence the animation, with fallback motion for missing measurements. The scene is an illustration.
-
-**History** downloads a [station's weather file](https://www.ndbc.noaa.gov/data/realtime2/51001.txt) on demand. The chart covers the last 24 hours in up to 144 ten-minute intervals. Stations report at different rates, so some intervals and measurements may be missing.
-
-**Cameras** use the [NOAA BuoyCAM directory](https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php), refreshed every 30 minutes. The board downloads an actual [panoramic photo](https://www.ndbc.noaa.gov/buoycam.php?station=51001) when you open a camera. Coverage varies, and a station may have no recent picture. NOAA [withholds photos older than 16 hours](https://www.ndbc.noaa.gov/faq/buoycamlinks.shtml).
-
-**Rising** ranks wave height increases per hour. It needs two measurements from the same buoy at least 20 minutes apart and less than two hours old. The board collects them in RAM after each restart.
-
-These are extremes among the available reports. Coverage varies by station and region. Use official marine forecasts for navigation and safety.
-
-## Development
+Allow NTP for clock synchronization and HTTPS to `www.ndbc.noaa.gov` for data. The setup form uses HTTP on the password-protected temporary network. The board stores working credentials locally and never prints them to serial. It checks saved BuoyWatch credentials first, then optional `WIFI_SSID` and `WIFI_PASSWORD` definitions in an untracked `arduino_secrets.h` beside the sketch, then the ESP32’s saved station settings.
 
 ### Simulate touch on the ESP32
 
