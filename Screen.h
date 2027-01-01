@@ -9,6 +9,11 @@
 #include "Daily.h"
 
 namespace screen {
+#if BUOYWATCH_RESISTIVE
+constexpr const char *touchController="XPT2046", *touchStatus="Initialized";
+#else
+constexpr const char *touchController="GT911", *touchStatus="Connected";
+#endif
 constexpr int width = 480, height = 272, seaTop = 139, seaBottom = 217;
 constexpr int cardTop=38, cardPixels=width*(seaTop-cardTop);
 constexpr int cancelLeft=284, cancelTop=208;

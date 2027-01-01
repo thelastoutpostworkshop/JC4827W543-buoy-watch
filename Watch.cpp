@@ -10,8 +10,12 @@
 #endif
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
+#if BUOYWATCH_RESISTIVE
+#include "ResistiveTouch.h"
+#else
 #include <TAMC_GT911.h>
 #include <Wire.h>
+#endif
 #include <WiFi.h>
 #include <Preferences.h>
 #include <atomic>
@@ -23,7 +27,9 @@ namespace {
 constexpr int backlight = 1;
 Arduino_ESP32QSPI bus(45, 47, 21, 48, 40, 39);
 Arduino_NV3041A lcd(&bus, GFX_NOT_DEFINED, 0, true);
+#if !BUOYWATCH_RESISTIVE
 TAMC_GT911 panel(8, 4, 3, 38, screen::width, screen::height);
+#endif
 screen::View ui{};
 Stations *stations;
 extras::Result media{};
@@ -93,6 +99,7 @@ void requestMedia() {
   dirty=true;
 }
 
+#if !BUOYWATCH_RESISTIVE
 bool readTouchReg(uint16_t address, uint8_t *data, size_t count) {
   Wire.beginTransmission(GT911_ADDR1);
   Wire.write(highByte(address));
@@ -111,18 +118,25 @@ bool acknowledge() {
   return Wire.endTransmission()==0;
 }
 
-// The panel must be read and acknowledged even during a full LCD transfer.
-// Only this task accesses Wire after startup. The main task owns UI state.
+#endif
+
+// This task owns the touch bus after startup, even during full LCD transfers.
+// Both panels feed the same queue, with space reserved for releases.
 void samplePanel(void *) {
   uint32_t last=millis();
   uint8_t previous[6]{};
+#if !BUOYWATCH_RESISTIVE
   unsigned failures=0;
+#endif
   for (;;) {
     delay(5);
     Sample s{millis(),{}};
     uint32_t gap=s.at-last;
     last=s.at;
     if (gap>longestPoll.load()) longestPoll=gap;
+#if BUOYWATCH_RESISTIVE
+    Resistive::read(s.report);
+#else
     bool ok=readTouchReg(GT911_POINT_INFO,s.report,sizeof s.report);
     if (ok && (s.report[0]&0x80)) ok=acknowledge();
     if (!ok) {
@@ -134,6 +148,7 @@ void samplePanel(void *) {
       failures=0;
       if (!(s.report[0]&0x80)) continue;
     }
+#endif
     int count=s.report[0]&15;
     bool motion=count==1 && (previous[0]&15)==1;
     if (motion && !memcmp(previous+2,s.report+2,4)) continue;
@@ -292,6 +307,9 @@ void begin() {
   pwm=ledcAttach(backlight,5000,8);
   applySettings(false);
   screen::begin(frame);
+#if BUOYWATCH_RESISTIVE
+  touchReady=Resistive::begin(lcd);
+#else
   Wire.setBufferSize(256);
   panel.begin(GT911_ADDR1);
   Wire.setClock(400000);
@@ -301,11 +319,12 @@ void begin() {
     touchReady=readTouchReg(GT911_PRODUCT_ID,id,sizeof id) && !memcmp(id,"911",3);
     if (!touchReady) delay(10);
   }
+#endif
   if (touchReady) {
     samples=xQueueCreate(32,sizeof(Sample));
-    touchReady=samples && xTaskCreatePinnedToCore(samplePanel,"GT911",4096,nullptr,2,nullptr,1)==pdPASS;
+    touchReady=samples && xTaskCreatePinnedToCore(samplePanel,screen::touchController,4096,nullptr,2,nullptr,1)==pdPASS;
   }
-  Serial.printf("[LCD] NV3041A initialized, GT911 %s\n",touchReady?"ready":"unavailable");
+  Serial.printf("[LCD] NV3041A initialized, %s %s\n",screen::touchController,touchReady?"ready":"unavailable");
   ui.touchReady=touchReady;
   speaker::begin();
   ui.speakerReady=speaker::available();

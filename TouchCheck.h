@@ -1,5 +1,8 @@
 #pragma once
 #include "Touch.h"
+#if BUOYWATCH_RESISTIVE
+#include "ResistiveTouch.h"
+#endif
 #include <new>
 #ifdef ARDUINO
 #include <Arduino.h>
@@ -11,6 +14,9 @@ struct TouchCheck {
   using Page = screen::Page;
   using Tab = screen::SettingsTab;
   Touch input;
+#if BUOYWATCH_RESISTIVE
+  Resistive::Input stylus;
+#endif
   screen::View v;
   uint32_t now = 500;
   uint32_t globeRenderUs=0;
@@ -24,6 +30,19 @@ struct TouchCheck {
 
   Touch::Result send(uint8_t status, int x=0, int y=0, bool portal=false) {
     uint8_t report[] = {status,0,uint8_t(x),uint8_t(x>>8),uint8_t(y),uint8_t(y>>8)};
+#if BUOYWATCH_RESISTIVE
+    // Generate nominal raw ADC readings, independent of the calibration
+    // saved on the real panel. Leave malformed reports intact for the
+    // decoder tests. Repeat a position to settle the median filter.
+    if(status==0x81 && unsigned(x)<480 && unsigned(y)<272) {
+      const Resistive::Pair raw{int16_t(3880-(3625*y+135)/271),
+                                int16_t(3775-(3475*x+239)/479)};
+      for(int i=0;i<3;++i) stylus.sample(raw,900,report);
+    } else if(status==0x80) {
+      stylus.sample({},0,report);
+      stylus.sample({},0,report);
+    } else if(status&0x80) stylus=Resistive::Input{};
+#endif
     now += 18;
     return input.update(report,now,v,portal);
   }
@@ -42,6 +61,9 @@ struct TouchCheck {
     checks=failures=0;
     globeRenderUs=0;
     input=Touch{};
+#if BUOYWATCH_RESISTIVE
+    stylus=Resistive::Input{};
+#endif
     now=500;
     v=current;
     v.asleep=v.menuMore=v.slideShow=false;

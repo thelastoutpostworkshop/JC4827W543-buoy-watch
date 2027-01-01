@@ -56,7 +56,7 @@ void watchSettings(const View &v) {
 void device(const View &v) {
   bool net=v.page==Page::Network;
   header(net?"Network status":"Device information");
-  const char *device[]={"BuoyWatch","Uptime","Free RAM","Free PSRAM","GT911","Panel errors","Last download"};
+  const char *device[]={"BuoyWatch","Uptime","Free RAM","Free PSRAM",touchController,"Panel errors","Last download"};
   const char *network[]={"Wi-Fi","Signal","Clock sync","NOAA buoys","Reports","Camera list","NHC systems"};
   char values[7][48]{},elapsed[24];
   age(elapsed,v.utc,v.feed.fetched);
@@ -79,7 +79,7 @@ void device(const View &v) {
     snprintf(values[1],48,"%u d  %02u h  %02u min  %02u s",seconds/86400,seconds/3600%24,seconds/60%60,seconds%60);
     snprintf(values[2],48,"%u KB",unsigned(v.heap/1024));
     snprintf(values[3],48,"%u KB",unsigned(v.psram/1024));
-    strcpy(values[4],v.touchReady?"Connected":"Unavailable");
+    strcpy(values[4],v.touchReady?touchStatus:"Unavailable");
     snprintf(values[5],48,"%u",unsigned(v.touchErrors));
     snprintf(values[6],48,"%s%s",v.feed.cached?"Cached   /   ":"",elapsed);
   }

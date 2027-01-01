@@ -200,7 +200,7 @@ int main(int argc,char **argv) {
   v.wifi="Connected";
   v.feed.status="Updated";
   check.run(v,pixels);
-  printf("Simulated GT911 input: %u checks, %u failures\n",check.checks,check.failures);
+  printf("Simulated %s input: %u checks, %u failures\n",screen::touchController,check.checks,check.failures);
   if(check.failures) return 4;
   std::vector<uint16_t> old(screen::cardPixels,100);
   for (int dx=-480;dx<=480;dx+=12) {

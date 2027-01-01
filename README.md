@@ -1,8 +1,8 @@
 # BuoyWatch
 
-BuoyWatch turns a **JC4827W543C** touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
+BuoyWatch turns a **JC4827W543C** (capacitive) or **JC4827W543R** (resistive) touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
 
-[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
+[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Resistive touch](#resistive-touch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
 
 ![BuoyWatch dashboard with the Settings gear at the top right and 6.4 m waves at station 44150](docs/waves.png)
 
@@ -31,6 +31,18 @@ Open the **gear → Sound** to change these settings.
 ![The Last Outpost Workshop creator and the QR code for Maker Tools](docs/about.png)
 
 Open **Explore → About** or **Settings → Sound → About** to read [how The Last Outpost Workshop began](https://thelastoutpostworkshop.github.io/about/). Scan the QR code to open [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) on your phone. The picture and QR code are stored on the display and work offline. **Replay** plays the intro again.
+
+## Resistive touch
+
+Both models have the same screens and gestures. On the **JC4827W543R**, use one finger or a blunt touchscreen stylus and keep light, steady pressure as you swipe. Try **Settings → More → System → Touch accuracy** to check all five targets.
+
+If taps land away from your finger, recalibrate the R model.
+
+1. Press and hold the screen while you reset or power on the board. Keep holding until **Touch calibration** appears.
+2. Lift your finger. Press the center of each of the four targets in turn, lifting between targets.
+3. Wait for **Calibration saved**. BuoyWatch starts normally and remembers the calibration across restarts.
+
+To cancel, leave the screen untouched for 12 seconds while it waits for a target. If calibration times out or the points are inconsistent, the previous settings stay in place. **Calibrated for this session** means the correction works until the next restart.
 
 ## Wi-Fi setup
 
