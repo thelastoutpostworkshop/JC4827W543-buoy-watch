@@ -1,0 +1,102 @@
+{
+  "id": "buoy-watch",
+  "name": "BuoyWatch",
+  "category": "Weather",
+  "summary": "Track waves, wind and water temperature on a live globe of NOAA buoys.",
+  "description": "Find the biggest waves, compare two stations or follow a favorite buoy through the day. Explore NOAA observations on a rotating globe, check buoy cameras and watch an animated ocean respond to measured conditions. A 2.4 GHz Wi-Fi connection is all you need for data. No API key is required.",
+  "upgradeNotes": "Check the C or R suffix before installing. Both models use the same USB identifier. On the R model, hold the screen during power-up to recalibrate if taps land off target. The read-only web dashboard is on by default. Anyone who can reach it on your network can view it without signing in. To disable sharing, choose Explore → Web → Off.",
+  "repository": "thelastoutpostworkshop/JC4827W543-buoy-watch",
+  "youtubeUrl": null,
+  "preferredVariantId": "jc4827w543c",
+  "boardChoicesConfirmedFor": [
+    "jc4827w543c",
+    "jc4827w543r"
+  ],
+  "board": {
+    "id": "jc4827w543",
+    "name": "Guition JC4827W543",
+    "chip": "ESP32-S3",
+    "flashBytes": 4194304,
+    "psram": "8 MB OPI",
+    "psramBytes": 8388608,
+    "display": "NV3041A · 480 × 272 QSPI",
+    "fqbn": "esp32:esp32:esp32s3",
+    "options": {
+      "UploadSpeed": "921600",
+      "USBMode": "hwcdc",
+      "CDCOnBoot": "cdc",
+      "MSCOnBoot": "default",
+      "DFUOnBoot": "default",
+      "UploadMode": "default",
+      "CPUFreq": "240",
+      "FlashMode": "qio",
+      "FlashSize": "4M",
+      "PartitionScheme": "huge_app",
+      "DebugLevel": "none",
+      "PSRAM": "opi",
+      "LoopCore": "1",
+      "EventsCore": "1",
+      "EraseFlash": "none",
+      "JTAGAdapter": "default",
+      "ZigbeeMode": "default"
+    },
+    "offsets": {
+      "bootloader": 0,
+      "partitions": 32768,
+      "boot_app0": 57344,
+      "app": 65536
+    },
+    "appBytes": 3145728,
+    "nvs": {
+      "offset": 36864,
+      "size": 20480
+    }
+  },
+  "variants": [
+    {
+      "id": "jc4827w543c",
+      "label": "JC4827W543C — Capacitive touch",
+      "identifyBy": "Check the C suffix or GT911 on the order.",
+      "buyLinks": {
+        "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
+      },
+      "board": {
+        "model": "JC4827W543C",
+        "touch": "GT911",
+        "touchType": "Capacitive"
+      },
+      "profile": "buoy-watch"
+    },
+    {
+      "id": "jc4827w543r",
+      "label": "JC4827W543R — Resistive touch",
+      "identifyBy": "Check the R suffix or XPT2046 on the order.",
+      "buyLinks": {
+        "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
+      },
+      "board": {
+        "model": "JC4827W543R",
+        "touch": "XPT2046",
+        "touchType": "Resistive"
+      },
+      "profile": "buoy-watch-resistive",
+      "buildProperty": "compiler.cpp.extra_flags=-DBUOYWATCH_RESISTIVE=1"
+    }
+  ],
+  "versionFile": "Watch.h",
+  "versionDefine": "BUOYWATCH_VERSION",
+  "marker": "{version}",
+  "forbiddenMarkers": [
+    "Expected touch with optional liveMedia boolean",
+    "{\"amw\":1,\"type\":\"ready\""
+  ],
+  "appFile": "buoy-watch.bin",
+  "screenshot": "docs/waves.png",
+  "notes": "- Choose the build for your touchscreen. The JC4827W543C uses a capacitive GT911, and the JC4827W543R adds four-point calibration for its resistive XPT2046.\n- Spin the globe, tap a buoy to see its readings, or open Cinematic to watch the ocean change with the weather.\n- Save up to ten favorites, compare stations, browse camera images and review the last 24 hours of observations.\n- Follow tropical advisories and set sound alerts with quiet hours. Choose metric or imperial units, a time zone and a 12- or 24-hour clock.\n- Scan the QR code under Explore → Web to view the read-only dashboard on your local network.",
+  "include": [
+    "README.md",
+    "FONT-LICENSE.txt",
+    "docs/TOUCH-LICENSES.md"
+  ],
+  "notesVersion": "1.0.0"
+}
