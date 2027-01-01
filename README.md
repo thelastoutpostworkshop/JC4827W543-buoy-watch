@@ -1,5 +1,7 @@
 # BuoyWatch
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/thelastoutpostworkshop) [![Donate via PayPal](https://img.shields.io/badge/Donate_via_PayPal-003087?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=GF3QFYJ2BX9SA)
+
 BuoyWatch turns a **JC4827W543C** (capacitive) or **JC4827W543R** (resistive) touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
 
 [Install BuoyWatch](#install-buoywatch) · [Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Resistive touch](#resistive-touch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
