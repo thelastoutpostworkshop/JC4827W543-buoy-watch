@@ -49,7 +49,7 @@ buoy::Daily *daily;
 AlertAudio alertAudio;
 uint32_t activity,logChanged,photoStarted;
 bool saveLog;
-char build[28]="0.5-dev ";
+char build[sizeof(BUOYWATCH_VERSION)+11];
 
 void updateLight() {
   static int last=-1;
@@ -270,7 +270,7 @@ void begin() {
   pinMode(backlight,OUTPUT);
   digitalWrite(backlight,LOW);
   delay(400);
-  Serial.printf("[BuoyWatch] boot, PSRAM %lu bytes\n",(unsigned long)ESP.getPsramSize());
+  Serial.printf("[BuoyWatch] boot %s, PSRAM %lu bytes\n",BUOYWATCH_VERSION,(unsigned long)ESP.getPsramSize());
   if (!lcd.begin(32000000)) { Serial.println("[LCD] init failed"); return; }
   lcd.fillScreen(0);
   digitalWrite(backlight,HIGH);
@@ -285,8 +285,9 @@ void begin() {
   ui.stations=new(stations) Stations;
   ui.log=&logbook;
   if(void *p=ps_malloc(sizeof(buoy::Daily))) ui.daily=daily=new(p) buoy::Daily;
-  esp_app_get_elf_sha256(build+8,sizeof(build)-8);
-  build[18]=0;
+  char hash[11]{};
+  esp_app_get_elf_sha256(hash,sizeof(hash));
+  snprintf(build,sizeof(build),"%s %s",BUOYWATCH_VERSION,hash);
   ui.firmware=build;
   previousCard=static_cast<uint16_t *>(ps_malloc(screen::cardPixels*sizeof(*frame)));
   {
