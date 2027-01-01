@@ -12,6 +12,7 @@ profiles:
     port: COM8
     port_config:
       baudrate: "115200"
+    remove_local_paths: true
   buoy-watch-dev:
     build_properties:
       - compiler.cpp.extra_flags=-DBUOYWATCH_DEVELOPER=1
@@ -39,6 +40,7 @@ profiles:
       - JPEGDEC (1.8.4)
     port_config:
       baudrate: "115200"
+    remove_local_paths: true
   buoy-watch-resistive-dev:
     build_properties:
       - compiler.cpp.extra_flags=-DBUOYWATCH_DEVELOPER=1 -DBUOYWATCH_RESISTIVE=1
