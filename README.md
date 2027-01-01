@@ -2,11 +2,21 @@
 
 BuoyWatch turns a **JC4827W543C** (capacitive) or **JC4827W543R** (resistive) touchscreen into a live ocean dashboard. Find the biggest waves among reporting buoys, follow a favorite station, or check how conditions have changed over the last 24 hours. The display reads public observations from NOAA’s National Data Buoy Center and tropical advisories from the National Hurricane Center over Wi-Fi. No API key is required.
 
-[Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Resistive touch](#resistive-touch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
+[Install BuoyWatch](#install-buoywatch) · [Startup and sound](#startup-and-sound) · [About](#about-buoywatch) · [Resistive touch](#resistive-touch) · [Wi-Fi setup](#wi-fi-setup) · [Dashboard](#dashboard) · [AUTO and HOLD](#auto-and-hold) · [Cinematic and Globe](#cinematic-and-globe) · [Daily report](#daily-ocean-report) · [Web dashboard](#web-dashboard) · [Find a buoy](#find-a-buoy) · [Station details](#station-details) · [Storms and alerts](#storms-and-alerts) · [Settings](#settings) · [Build and development](docs/DEVELOPMENT.md)
 
 ![BuoyWatch dashboard with the Settings gear at the top right and 6.4 m waves at station 44150](docs/waves.png)
 
 In this example, station **44150** at La Have Bank reported **6.4 m** waves at **08:00 EST** (13:00 UTC). Switch to Imperial in [Settings](#settings) and the same reading appears as **21.0 ft**. To see whether waves are building or easing, tap **Waves**, then the large number, then **24 hours**.
+
+## Install BuoyWatch
+
+Open the **[Workshop firmware page](https://thelastoutpostworkshop.github.io/firmware/)** in Chrome or Edge on a computer. You can install BuoyWatch directly from your browser.
+
+1. Search for **BuoyWatch** and select **View firmware**.
+2. Under **Choose your board**, match the model on your board or order to **JC4827W543C** (capacitive, GT911) or **JC4827W543R** (resistive, XPT2046). The USB port name can’t tell you which touchscreen you have.
+3. Back up any data you need. Uploading replaces the current firmware and may overwrite saved data. Close any serial monitors and connect the board with a **USB data cable**.
+4. Check the box confirming your board matches, select **Upload firmware**, then choose the board’s USB serial port. Keep the board connected until the upload finishes.
+5. When BuoyWatch starts, follow [Wi-Fi setup](#wi-fi-setup) to connect to your 2.4 GHz network.
 
 ## Startup and sound
 
@@ -46,7 +56,7 @@ To cancel, leave the screen untouched for 12 seconds while it waits for a target
 
 ## Wi-Fi setup
 
-If BuoyWatch already knows your network, it connects automatically. For a new board, [install the firmware](docs/DEVELOPMENT.md#install-the-firmware) first.
+If BuoyWatch already knows your network, it connects automatically. For a new board, [install BuoyWatch](#install-buoywatch) first.
 
 1. On your phone or computer, join **BuoyWatch-XXXX** using the eight-digit password shown on the display. Stay connected if your device warns that there’s no internet.
 2. Open [http://192.168.4.1](http://192.168.4.1). Enter your 2.4 GHz Wi-Fi name and password. **Show password** reveals what you just typed and hides it again when you submit the form.
